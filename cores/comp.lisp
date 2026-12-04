@@ -28,114 +28,63 @@
   (id 0 :type bend-nat :read-only t)
   (inject nil :type list :read-only t)
   (provide-slot nil :type list :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type comp))
 
 ; ---- Compiled Definitions ----
-(declaim (ftype (function (comp) (values bend-nat &optional)) $id_of))
-(declaim (inline $id_of))
-;; bend: id_of bend/comp/core.bend:11
-(defun $id_of (_c_0)
-  (let* ((_id_0 (comp-id _c_0)))
-    _id_0))
+(defbend ($id_of :inline (:from "id_of" "comp:11")) ((_c_0 comp)) bend-nat
+  (let ((_id_0 (comp-id _c_0))) _id_0))
 
-(declaim (ftype (function (comp) (values list &optional)) $provides))
-(declaim (inline $provides))
-;; bend: provides bend/comp/core.bend:16
-(defun $provides (_c_0)
-  (let* ((_p_0 (comp-provide-slot _c_0)))
-    _p_0))
+(defbend ($provides :inline (:from "provides" "comp:16")) ((_c_0 comp)) list
+  (let ((_p_0 (comp-provide-slot _c_0))) _p_0))
 
-(declaim (ftype (function (comp list) (values boolean &optional)) $ready))
-(declaim (inline $ready))
-;; bend: ready bend/comp/core.bend:22
-(defun $ready (_c_0 _avail_0)
-  (let* ((_inj_0 (comp-inject _c_0)))
-    (cl-cordis.core.keys::$all_in _inj_0 _avail_0)))
+(defbend ($ready :inline (:from "ready" "comp:22")) ((_c_0 comp) (_avail_0 list)) boolean
+  (let ((_inj_0 (comp-inject _c_0))) (cl-cordis.core.keys::$all_in _inj_0 _avail_0)))
 
-(declaim (ftype (function (comp list) (values boolean &optional)) $hit))
-(declaim (inline $hit))
-;; bend: hit bend/comp/core.bend:28
-(defun $hit (_c_0 _dirty_0)
-  (let* ((_inj_0 (comp-inject _c_0)))
-    (cl-cordis.core.keys::$any_in _inj_0 _dirty_0)))
+(defbend ($hit :inline (:from "hit" "comp:28")) ((_c_0 comp) (_dirty_0 list)) boolean
+  (let ((_inj_0 (comp-inject _c_0))) (cl-cordis.core.keys::$any_in _inj_0 _dirty_0)))
 
-(declaim (ftype (function (list) (values list &optional)) $ids))
-;; bend: ids bend/comp/core.bend:33
-(defun $ids ($0)
-  (declare (type list $0))
-  (cl:prog (($head nil) ($last nil) ($r nil))
-    (declare (type list $head $r) (type (or null cons) $last))
-    :loop
-    (let* ((_cs_0 $0))
-      (cond
-        ((null _cs_0) (cl:progn (cl:setq $r nil) (cl:go :done)))
-        (t
-          (let* ((_c_0 (the comp (car _cs_0))) (_t_0 (the list (cdr _cs_0))))
-            (cl:progn
-              (cl:let
-                (($cell (cons ($id_of _c_0) nil)))
-                (cl:if $last (cl:setf (cl:cdr $last) $cell) (cl:setq $head $cell))
-                (cl:setq $last $cell))
-              (cl:psetq $0 _t_0)
-              (cl:go :loop))))))
-    :done
-    (cl:when (cl:null $last) (cl:return $r))
-    (cl:setf (cl:cdr $last) $r)
-    (cl:return $head)))
+(defbend ($ids (:from "ids" "comp:33")) ((_cs_0 list)) list
+  (collect-loop (_cs_0)
+    (if (null _cs_0)
+      (done nil)
+      (let* (
+          (_c_0 (the comp (car _cs_0)))
+          (_t_0 (the list (cdr _cs_0))))
+        (cl:progn (collect ($id_of _c_0)) (again _t_0))))))
 
-(declaim (ftype (function (list) (values list &optional)) $keys_of))
-;; bend: keys_of bend/comp/core.bend:45
-(defun $keys_of ($0)
-  (declare (type list $0))
-  (cl:prog (($k nil) ($r nil))
-    :loop
-    (let* ((_o_0 $0))
-      (cond
-        ((null _o_0) (cl:progn (cl:setq $r nil) (cl:go :unwind)))
-        (t
-          (let* ((_c_0 (the comp (car _o_0))) (_t_0 (the list (cdr _o_0))) (_x_0 ($provides _c_0)))
-            (cl:progn (cl:push _x_0 $k) (cl:psetq $0 _t_0) (cl:go :loop))))))
-    :unwind
-    (cl:when (cl:null $k) (cl:return $r))
-    (let* ((_x_0 (the list (cl:pop $k))))
-      (let* ((_x_1 (the list $r))) (cl:progn (cl:setq $r (append _x_0 _x_1)) (cl:go :unwind))))))
+(defbend ($keys_of (:from "keys_of" "comp:45")) ((_o_0 list)) list
+  (frame-loop (_o_0) $r
+    (if (null _o_0)
+      (yield nil)
+      (let* (
+          (_c_0 (the comp (car _o_0)))
+          (_t_0 (the list (cdr _o_0)))
+          (_x_0 ($provides _c_0)))
+        (cl:progn (save (_x_0)) (again _t_0))))
+    (resume ((_x_0 list))
+      (let ((_x_1 (the list $r))) (yield (append _x_0 _x_1))))))
 
 ; ---- Public Exports ----
-(declaim (ftype (function (comp) (values bend-nat &optional)) id-of))
-;; bend: id_of bend/comp/core.bend:11, public entry
-(defun id-of (a0)
+(defbend (id-of :entry (:from "id_of" "comp:11")) ((a0 comp)) bend-nat
   ($id_of a0))
 
-(declaim (ftype (function (comp) (values bend-nat &optional)) id_of))
-;; bend: id_of bend/comp/core.bend:11, public entry
-(defun id_of (a0)
+(defbend (id_of :entry (:from "id_of" "comp:11")) ((a0 comp)) bend-nat
   (id-of a0))
 
-(declaim (ftype (function (comp) (values list &optional)) provides))
-;; bend: provides bend/comp/core.bend:16, public entry
-(defun provides (a0)
+(defbend (provides :entry (:from "provides" "comp:16")) ((a0 comp)) list
   ($provides a0))
 
-(declaim (ftype (function (comp list) (values boolean &optional)) ready))
-;; bend: ready bend/comp/core.bend:22, public entry
-(defun ready (a0 a1)
+(defbend (ready :entry (:from "ready" "comp:22")) ((a0 comp) (a1 list)) boolean
   ($ready a0 a1))
 
-(declaim (ftype (function (comp list) (values boolean &optional)) hit))
-;; bend: hit bend/comp/core.bend:28, public entry
-(defun hit (a0 a1)
+(defbend (hit :entry (:from "hit" "comp:28")) ((a0 comp) (a1 list)) boolean
   ($hit a0 a1))
 
-(declaim (ftype (function (list) (values list &optional)) ids))
-;; bend: ids bend/comp/core.bend:33, public entry
-(defun ids (a0)
+(defbend (ids :entry (:from "ids" "comp:33")) ((a0 list)) list
   ($ids a0))
 
-(declaim (ftype (function (list) (values list &optional)) keys-of))
-;; bend: keys_of bend/comp/core.bend:45, public entry
-(defun keys-of (a0)
+(defbend (keys-of :entry (:from "keys_of" "comp:45")) ((a0 list)) list
   ($keys_of a0))
 
-(declaim (ftype (function (list) (values list &optional)) keys_of))
-;; bend: keys_of bend/comp/core.bend:45, public entry
-(defun keys_of (a0)
+(defbend (keys_of :entry (:from "keys_of" "comp:45")) ((a0 list)) list
   (keys-of a0))

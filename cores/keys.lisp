@@ -26,221 +26,124 @@
 ; ---- Data Structures ----
 
 ; ---- Compiled Definitions ----
-(declaim (ftype (function (bend-nat list) (values boolean &optional)) $mem))
-(declaim (inline $mem))
-;; bend: mem bend/keys/core.bend:11
-(defun $mem (_k_0 _ks_0)
+(defbend ($mem :inline :kept (:from "mem" "keys:11")) ((_k_0 bend-nat) (_ks_0 list)) boolean
   (declare (notinline $mem))
-  (cond
-    ((null _ks_0)
-     nil)
-    (t
-     (let* ((_h_0 (the bend-nat (car _ks_0)))
+  (if (null _ks_0)
+    nil
+    (let* (
+        (_h_0 (the bend-nat (car _ks_0)))
         (_t_0 (the list (cdr _ks_0))))
-    (or (cl-cordis.base::$nat_is_eq _k_0 _h_0) ($mem _k_0 _t_0))))))
-(declaim (notinline $mem))
+      (or (cl-cordis.base::$nat_is_eq _k_0 _h_0) ($mem _k_0 _t_0)))))
 
-(declaim (ftype (function (list list) (values boolean &optional)) $all_in))
-;; bend: all_in bend/keys/core.bend:18
-(defun $all_in (_ks_0 _avail_0)
-  (cond
-    ((null _ks_0)
-     t)
-    (t
-     (let* ((_h_0 (the bend-nat (car _ks_0)))
+(defbend ($all_in (:from "all_in" "keys:18")) ((_ks_0 list) (_avail_0 list)) boolean
+  (if (null _ks_0)
+    t
+    (let* (
+        (_h_0 (the bend-nat (car _ks_0)))
         (_t_0 (the list (cdr _ks_0))))
-    (and ($mem _h_0 _avail_0) ($all_in _t_0 _avail_0))))))
+      (and ($mem _h_0 _avail_0) ($all_in _t_0 _avail_0)))))
 
-(declaim (ftype (function (list list) (values boolean &optional)) $any_in))
-;; bend: any_in bend/keys/core.bend:25
-(defun $any_in (_ks_0 _dirty_0)
-  (cond
-    ((null _ks_0)
-     nil)
-    (t
-     (let* ((_h_0 (the bend-nat (car _ks_0)))
+(defbend ($any_in (:from "any_in" "keys:25")) ((_ks_0 list) (_dirty_0 list)) boolean
+  (if (null _ks_0)
+    nil
+    (let* (
+        (_h_0 (the bend-nat (car _ks_0)))
         (_t_0 (the list (cdr _ks_0))))
-    (or ($mem _h_0 _dirty_0) ($any_in _t_0 _dirty_0))))))
+      (or ($mem _h_0 _dirty_0) ($any_in _t_0 _dirty_0)))))
 
-(declaim (ftype (function (boolean bend-nat cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) $first_dup_put))
-(declaim (inline $first_dup_put))
-;; bend: first_dup.put bend/keys/core.bend:32
-(defun $first_dup_put (_rep_0 _h_0 _r_0)
-  (cond
-    (_rep_0
-     (cl-cordis.base::make-bend-some _h_0))
-    (t
-     _r_0)))
+(defbend ($first_dup_put :inline (:from "first_dup.put" "keys:32")) ((_rep_0 boolean) (_h_0 bend-nat) (_r_0 cl-cordis.base::maybe)) cl-cordis.base::maybe
+  (if _rep_0 _h_0 _r_0))
 
-(declaim (ftype (function (list) (values cl-cordis.base::maybe &optional)) $first_dup))
-;; bend: first_dup bend/keys/core.bend:39
-(defun $first_dup ($0)
-  (declare (type list $0))
+(defbend ($first_dup (:from "first_dup" "keys:39")) ((_ks_0 list)) cl-cordis.base::maybe
   (declare (inline $mem))
-  (cl:prog ()
-   :loop
-    (let* ((_ks_0 $0))
-        (cond
-    ((null _ks_0)
-     (cl:return cl-cordis.base::+none+))
-    (t
-     (let* ((_h_0 (the bend-nat (car _ks_0)))
-        (_t_0 (the list (cdr _ks_0)))
-        (_rep_0 ($mem _h_0 _t_0)))
-    (cond
-    (_rep_0
-     (cl:return (cl-cordis.base::make-bend-some _h_0)))
-    (t
-     (cl:progn (cl:psetq $0 _t_0) (cl:go :loop))))))))))
+  (tail-loop (_ks_0)
+    (if (null _ks_0)
+      (done cl-cordis.base::+none+)
+      (let* (
+          (_h_0 (the bend-nat (car _ks_0)))
+          (_t_0 (the list (cdr _ks_0)))
+          (_rep_0 ($mem _h_0 _t_0)))
+        (if _rep_0 (done _h_0) (again _t_0))))))
 
-(declaim (ftype (function (boolean bend-nat cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) $missing_put))
-(declaim (inline $missing_put))
-;; bend: missing.put bend/keys/core.bend:50
-(defun $missing_put (_have_0 _h_0 _r_0)
-  (cond
-    (_have_0
-     _r_0)
-    (t
-     (cl-cordis.base::make-bend-some _h_0))))
+(defbend ($missing_put :inline (:from "missing.put" "keys:50")) ((_have_0 boolean) (_h_0 bend-nat) (_r_0 cl-cordis.base::maybe)) cl-cordis.base::maybe
+  (if _have_0 _r_0 _h_0))
 
-(declaim (ftype (function (list list) (values cl-cordis.base::maybe &optional)) $missing))
-;; bend: missing bend/keys/core.bend:57
-(defun $missing ($0 $1)
-  (declare (type list $0) (type list $1))
+(defbend ($missing (:from "missing" "keys:57")) ((_ks_0 list) (_have_0 list)) cl-cordis.base::maybe
   (declare (inline $mem))
-  (cl:prog ()
-   :loop
-    (let* ((_ks_0 $0)
-          (_have_0 $1))
-        (cond
-    ((null _ks_0)
-     (cl:return cl-cordis.base::+none+))
-    (t
-     (let* ((_h_0 (the bend-nat (car _ks_0)))
-        (_t_0 (the list (cdr _ks_0)))
-        (_have_1 ($mem _h_0 _have_0)))
-    (cond
-    (_have_1
-     (cl:progn (cl:psetq $0 _t_0 $1 _have_0) (cl:go :loop)))
-    (t
-     (cl:return (cl-cordis.base::make-bend-some _h_0))))))))))
+  (tail-loop (_ks_0 _have_0)
+    (if (null _ks_0)
+      (done cl-cordis.base::+none+)
+      (let* (
+          (_h_0 (the bend-nat (car _ks_0)))
+          (_t_0 (the list (cdr _ks_0)))
+          (_have_1 ($mem _h_0 _have_0)))
+        (if _have_1 (again _t_0 _have_0) (done _h_0))))))
 
-(declaim (ftype (function (boolean bend-nat list) (values list &optional)) $add_put))
-(declaim (inline $add_put))
-;; bend: add.put bend/keys/core.bend:67
-(defun $add_put (_have_0 _k_0 _ks_0)
-  (cond
-    (_have_0
-     _ks_0)
-    (t
-     (cons _k_0 _ks_0))))
+(defbend ($add_put :inline (:from "add.put" "keys:67")) ((_have_0 boolean) (_k_0 bend-nat) (_ks_0 list)) list
+  (if _have_0 _ks_0 (cons _k_0 _ks_0)))
 
-(declaim (ftype (function (bend-nat list) (values list &optional)) $add))
-(declaim (inline $add))
-;; bend: add bend/keys/core.bend:74
-(defun $add (_k_0 _ks_0)
+(defbend ($add :inline (:from "add" "keys:74")) ((_k_0 bend-nat) (_ks_0 list)) list
   ($add_put ($mem _k_0 _ks_0) _k_0 _ks_0))
 
-(declaim (ftype (function (boolean bend-nat list) (values list &optional)) $remove_put))
-(declaim (inline $remove_put))
-;; bend: remove.put bend/keys/core.bend:78
-(defun $remove_put (_same_0 _h_0 _r_0)
-  (cond
-    (_same_0
-     _r_0)
-    (t
-     (cons _h_0 _r_0))))
+(defbend ($remove_put :inline (:from "remove.put" "keys:78")) ((_same_0 boolean) (_h_0 bend-nat) (_r_0 list)) list
+  (if _same_0 _r_0 (cons _h_0 _r_0)))
 
-(declaim (ftype (function (bend-nat list) (values list &optional)) $remove))
-;; bend: remove bend/keys/core.bend:85
-(defun $remove ($0 $1)
-  (declare (type bend-nat $0) (type list $1))
-  (cl:prog (($k nil) ($r nil))
-    :loop
-    (let* ((_k_0 $0) (_ks_0 $1))
-      (cond
-        ((null _ks_0) (cl:progn (cl:setq $r nil) (cl:go :unwind)))
-        (t
-          (let* ((_h_0 (the bend-nat (car _ks_0))) (_t_0 (the list (cdr _ks_0))))
-            (cl:progn (cl:push _k_0 $k) (cl:push _h_0 $k) (cl:psetq $0 _k_0 $1 _t_0) (cl:go :loop))))))
-    :unwind
-    (cl:when (cl:null $k) (cl:return $r))
-    (let* ((_h_0 (the bend-nat (cl:pop $k))) (_k_0 (the bend-nat (cl:pop $k))))
-      (cl:setq $r (cl:let (($r (the list $r))) ($remove_put (cl-cordis.base::$nat_is_eq _k_0 _h_0) _h_0 $r))))
-    (cl:go :unwind)))
+(defbend ($remove (:from "remove" "keys:85")) (($0 bend-nat) ($1 list)) list
+  (frame-loop ($0 $1) $r
+    (let* (
+        (_k_0 $0)
+        (_ks_0 $1))
+      (if (null _ks_0)
+        (yield nil)
+        (let* (
+            (_h_0 (the bend-nat (car _ks_0)))
+            (_t_0 (the list (cdr _ks_0))))
+          (cl:progn (save (_k_0 _h_0)) (again _k_0 _t_0)))))
+    (resume ((_k_0 bend-nat) (_h_0 bend-nat))
+      (yield (cl:let (($r (the list $r))) ($remove_put (cl-cordis.base::$nat_is_eq _k_0 _h_0) _h_0 $r))))))
 
 ; ---- Public Exports ----
-(declaim (ftype (function (bend-nat list) (values boolean &optional)) mem))
-;; bend: mem bend/keys/core.bend:11, public entry
-(defun mem (a0 a1)
+(defbend (mem :entry (:from "mem" "keys:11")) ((a0 bend-nat) (a1 list)) boolean
   ($mem (nat-in a0) a1))
 
-(declaim (ftype (function (list list) (values boolean &optional)) all-in))
-;; bend: all_in bend/keys/core.bend:18, public entry
-(defun all-in (a0 a1)
+(defbend (all-in :entry (:from "all_in" "keys:18")) ((a0 list) (a1 list)) boolean
   ($all_in a0 a1))
 
-(declaim (ftype (function (list list) (values boolean &optional)) all_in))
-;; bend: all_in bend/keys/core.bend:18, public entry
-(defun all_in (a0 a1)
+(defbend (all_in :entry (:from "all_in" "keys:18")) ((a0 list) (a1 list)) boolean
   (all-in a0 a1))
 
-(declaim (ftype (function (list list) (values boolean &optional)) any-in))
-;; bend: any_in bend/keys/core.bend:25, public entry
-(defun any-in (a0 a1)
+(defbend (any-in :entry (:from "any_in" "keys:25")) ((a0 list) (a1 list)) boolean
   ($any_in a0 a1))
 
-(declaim (ftype (function (list list) (values boolean &optional)) any_in))
-;; bend: any_in bend/keys/core.bend:25, public entry
-(defun any_in (a0 a1)
+(defbend (any_in :entry (:from "any_in" "keys:25")) ((a0 list) (a1 list)) boolean
   (any-in a0 a1))
 
-(declaim (ftype (function (boolean bend-nat cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) first-dup-put))
-;; bend: first_dup.put bend/keys/core.bend:32, public entry
-(defun first-dup-put (a0 a1 a2)
+(defbend (first-dup-put :entry (:from "first_dup.put" "keys:32")) ((a0 boolean) (a1 bend-nat) (a2 cl-cordis.base::maybe)) cl-cordis.base::maybe
   ($first_dup_put a0 (nat-in a1) a2))
 
-(declaim (ftype (function (boolean bend-nat cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) first_dup-put))
-;; bend: first_dup.put bend/keys/core.bend:32, public entry
-(defun first_dup-put (a0 a1 a2)
+(defbend (first_dup-put :entry (:from "first_dup.put" "keys:32")) ((a0 boolean) (a1 bend-nat) (a2 cl-cordis.base::maybe)) cl-cordis.base::maybe
   (first-dup-put a0 a1 a2))
 
-(declaim (ftype (function (list) (values cl-cordis.base::maybe &optional)) first-dup))
-;; bend: first_dup bend/keys/core.bend:39, public entry
-(defun first-dup (a0)
+(defbend (first-dup :entry (:from "first_dup" "keys:39")) ((a0 list)) cl-cordis.base::maybe
   ($first_dup a0))
 
-(declaim (ftype (function (list) (values cl-cordis.base::maybe &optional)) first_dup))
-;; bend: first_dup bend/keys/core.bend:39, public entry
-(defun first_dup (a0)
+(defbend (first_dup :entry (:from "first_dup" "keys:39")) ((a0 list)) cl-cordis.base::maybe
   (first-dup a0))
 
-(declaim (ftype (function (boolean bend-nat cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) missing-put))
-;; bend: missing.put bend/keys/core.bend:50, public entry
-(defun missing-put (a0 a1 a2)
+(defbend (missing-put :entry (:from "missing.put" "keys:50")) ((a0 boolean) (a1 bend-nat) (a2 cl-cordis.base::maybe)) cl-cordis.base::maybe
   ($missing_put a0 (nat-in a1) a2))
 
-(declaim (ftype (function (list list) (values cl-cordis.base::maybe &optional)) missing))
-;; bend: missing bend/keys/core.bend:57, public entry
-(defun missing (a0 a1)
+(defbend (missing :entry (:from "missing" "keys:57")) ((a0 list) (a1 list)) cl-cordis.base::maybe
   ($missing a0 a1))
 
-(declaim (ftype (function (boolean bend-nat list) (values list &optional)) add-put))
-;; bend: add.put bend/keys/core.bend:67, public entry
-(defun add-put (a0 a1 a2)
+(defbend (add-put :entry (:from "add.put" "keys:67")) ((a0 boolean) (a1 bend-nat) (a2 list)) list
   ($add_put a0 (nat-in a1) a2))
 
-(declaim (ftype (function (bend-nat list) (values list &optional)) add))
-;; bend: add bend/keys/core.bend:74, public entry
-(defun add (a0 a1)
+(defbend (add :entry (:from "add" "keys:74")) ((a0 bend-nat) (a1 list)) list
   ($add (nat-in a0) a1))
 
-(declaim (ftype (function (boolean bend-nat list) (values list &optional)) remove-put))
-;; bend: remove.put bend/keys/core.bend:78, public entry
-(defun remove-put (a0 a1 a2)
+(defbend (remove-put :entry (:from "remove.put" "keys:78")) ((a0 boolean) (a1 bend-nat) (a2 list)) list
   ($remove_put a0 (nat-in a1) a2))
 
-(declaim (ftype (function (bend-nat list) (values list &optional)) bend-remove))
-;; bend: remove bend/keys/core.bend:85, public entry
-(defun bend-remove (a0 a1)
+(defbend (bend-remove :entry (:from "remove" "keys:85")) ((a0 bend-nat) (a1 list)) list
   ($remove (nat-in a0) a1))

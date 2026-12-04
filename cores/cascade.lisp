@@ -13,35 +13,22 @@
 ; ---- Data Structures ----
 
 ; ---- Compiled Definitions ----
-(declaim (ftype (function (boolean cl-cordis.core.comp::comp list function) *) $cascade_put))
-(declaim (inline $cascade_put))
-;; bend: cascade.put bend/cascade/core.bend:10
-(defun $cascade_put (_hit_0 _c_0 _dirty_0 _k_0)
-  (cond
-    (_hit_0
-     (let* ((_x_0 (cl-cordis.core.comp::$provides _c_0)))
-    (cons _c_0 (funcall _k_0 (append _dirty_0 _x_0)))))
-    (t
-     (funcall _k_0 _dirty_0))))
+(defbend ($cascade_put :inline (:from "cascade.put" "cascade:10")) ((_hit_0 boolean) (_c_0 cl-cordis.core.comp::comp) (_dirty_0 list) (_k_0 function)) *
+  (if _hit_0
+    (let ((_x_0 (cl-cordis.core.comp::$provides _c_0))) (cons _c_0 (funcall _k_0 (append _dirty_0 _x_0))))
+    (funcall _k_0 _dirty_0)))
 
-(declaim (ftype (function (list list) *) $cascade))
-;; bend: cascade bend/cascade/core.bend:17
-(defun $cascade (_o_0 _dirty_0)
-  (cond
-    ((null _o_0)
-     nil)
-    (t
-     (let* ((_c_0 (the cl-cordis.core.comp::comp (car _o_0)))
+(defbend ($cascade (:from "cascade" "cascade:17")) ((_o_0 list) (_dirty_0 list)) *
+  (if (null _o_0)
+    nil
+    (let* (
+        (_c_0 (the cl-cordis.core.comp::comp (car _o_0)))
         (_t_0 (the list (cdr _o_0))))
-    ($cascade_put (cl-cordis.core.comp::$hit _c_0 _dirty_0) _c_0 _dirty_0 (lambda (_x_0) ($cascade _t_0 _x_0)))))))
+      ($cascade_put (cl-cordis.core.comp::$hit _c_0 _dirty_0) _c_0 _dirty_0 (lambda (_x_0) ($cascade _t_0 _x_0))))))
 
 ; ---- Public Exports ----
-(declaim (ftype (function (boolean cl-cordis.core.comp::comp list function) (values list &optional)) cascade-put))
-;; bend: cascade.put bend/cascade/core.bend:10, public entry
-(defun cascade-put (a0 a1 a2 a3)
+(defbend (cascade-put :entry (:from "cascade.put" "cascade:10")) ((a0 boolean) (a1 cl-cordis.core.comp::comp) (a2 list) (a3 function)) list
   ($cascade_put a0 a1 a2 a3))
 
-(declaim (ftype (function (list list) (values list &optional)) cascade))
-;; bend: cascade bend/cascade/core.bend:17, public entry
-(defun cascade (a0 a1)
+(defbend (cascade :entry (:from "cascade" "cascade:17")) ((a0 list) (a1 list)) list
   ($cascade a0 a1))

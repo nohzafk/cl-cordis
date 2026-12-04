@@ -23,52 +23,37 @@
 (declaim (inline make-eff))
 (defstruct (eff (:constructor make-eff (id)) (:copier nil))
   (id 0 :type bend-nat :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type eff))
 (declaim (inline make-sub))
 (defstruct (sub (:constructor make-sub (id kids)) (:copier nil))
   (id 0 :type bend-nat :read-only t)
   (kids nil :type list :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type sub))
 (deftype entry () '(or eff sub))
 
 ; ---- Compiled Definitions ----
-(declaim (ftype (function (list) (values list &optional)) $undo))
-;; bend: undo bend/undo/core.bend:13
-(defun $undo ($0)
-  (declare (type list $0))
-  (cl:prog (($k nil) ($r nil))
-    :loop
-    (let* ((_xs_0 $0))
-      (cond
-        ((null _xs_0) (cl:progn (cl:setq $r nil) (cl:go :unwind)))
-        (t
-          (let* ((_t_0 (car _xs_0)) (_t_1 (the list (cdr _xs_0))))
-            (cond
-              ((eff-p _t_0)
-                (let* ((_id_0 (eff-id _t_0)))
-                  (cl:progn (cl:push _id_0 $k) (cl:push 0 $k) (cl:psetq $0 _t_1) (cl:go :loop))))
-              (t
-                (let* ((_id_1 (sub-id _t_0)) (_kids_0 (sub-kids _t_0)))
-                  (cl:progn
-                    (cl:push _t_1 $k)
-                    (cl:push _id_1 $k)
-                    (cl:push 2 $k)
-                    (cl:psetq $0 _kids_0)
-                    (cl:go :loop)))))))))
-    :unwind
-    (cl:when (cl:null $k) (cl:return $r))
-    (cl:case
-      (cl:pop $k)
-      (0 (let* ((_id_0 (the bend-nat (cl:pop $k)))) (cl:setq $r (cl:let (($r (the list $r))) (cons _id_0 $r)))))
-      (1
-        (let* ((_x_0 (the list (cl:pop $k))) (_id_1 (the bend-nat (cl:pop $k))))
-          (let* ((_x_1 (cons _id_1 (the list $r)))) (cl:progn (cl:setq $r (append _x_0 _x_1)) (cl:go :unwind)))))
-      (cl:t
-        (let* ((_id_1 (the bend-nat (cl:pop $k))) (_t_1 (the list (cl:pop $k))))
-          (let* ((_x_0 (the list $r)))
-            (cl:progn (cl:push _id_1 $k) (cl:push _x_0 $k) (cl:push 1 $k) (cl:psetq $0 _t_1) (cl:go :loop))))))
-    (cl:go :unwind)))
+(defbend ($undo (:from "undo" "undo:13")) ((_xs_0 list)) list
+  (frame-loop (_xs_0) $r
+    (if (null _xs_0)
+      (yield nil)
+      (let* (
+          (_t_0 (car _xs_0))
+          (_t_1 (the list (cdr _xs_0))))
+        (if (eff-p _t_0)
+          (let ((_id_0 (eff-id _t_0)))
+            (cl:progn (save 0 (_id_0)) (again _t_1)))
+          (let* (
+              (_id_1 (sub-id _t_0))
+              (_kids_0 (sub-kids _t_0)))
+            (cl:progn (save 2 (_t_1 _id_1)) (again _kids_0))))))
+    (resume ((_id_0 bend-nat))
+      (yield (cl:let (($r (the list $r))) (cons _id_0 $r))))
+    (resume ((_id_1 bend-nat) (_x_0 list))
+      (let ((_x_1 (cons _id_1 (the list $r)))) (yield (append _x_0 _x_1))))
+    (resume ((_t_1 list) (_id_1 bend-nat))
+      (let ((_x_0 (the list $r)))
+        (cl:progn (save 1 (_id_1 _x_0)) (again _t_1))))))
 
 ; ---- Public Exports ----
-(declaim (ftype (function (list) (values list &optional)) undo))
-;; bend: undo bend/undo/core.bend:13, public entry
-(defun undo (a0)
+(defbend (undo :entry (:from "undo" "undo:13")) ((a0 list)) list
   ($undo a0))

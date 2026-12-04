@@ -19,71 +19,48 @@
 
 ; ---- Data Structures ----
 (defstruct (none (:constructor make-none ()) (:copier nil)))
+#+sbcl (declaim (sb-ext:freeze-type none))
 (declaim (type none +none+))
-(defparameter +none+ (make-none))
-(declaim (inline make-bend-some))
-(defstruct (bend-some (:constructor make-bend-some (value)) (:copier nil))
-  (value nil :type t :read-only t))
+(sb-ext:define-load-time-global +none+ (make-none))
+(declaim (inline $make-some-box make-bend-some bend-some-p bend-some-value))
+(defstruct ($some-box (:constructor $make-some-box (value)) (:copier nil))
+  (value nil :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type $some-box))
+(deftype bend-some () '(not none))
+(declaim (ftype (function (t) (values bend-some &optional)) make-bend-some))
+(declaim (ftype (function (t) (values boolean &optional)) bend-some-p))
+(declaim (ftype (function (t) (values t &optional)) bend-some-value))
+(defun make-bend-some (value) (if (or (none-p value) ($some-box-p value)) ($make-some-box value) value))
+(defun bend-some-p (x) (not (none-p x)))
+(defun bend-some-value (x) (if ($some-box-p x) ($some-box-value x) x))
 (deftype maybe () '(or none bend-some))
 
 ; ---- Compiled Definitions ----
-(declaim (ftype (function (bend-cmp) (values boolean &optional)) $cmp_is_eq))
-(declaim (inline $cmp_is_eq))
-;; bend: Cmp.is_eq Base/base.bend:698
-(defun $cmp_is_eq (_c_0)
-  (cond
-    ((eq-p _c_0)
-     t)
-    (t
-     nil)))
+(defbend ($cmp_is_eq :inline (:from "Cmp.is_eq" "base:698")) ((_c_0 bend-cmp)) boolean
+  (if (eq-p _c_0) t nil))
 
-(declaim (ftype (function (bend-nat bend-nat) (values boolean &optional)) $nat_is_eq))
-(declaim (inline $nat_is_eq))
-;; bend: Nat.is_eq Base/base.bend:791
-(defun $nat_is_eq (_a_0 _b_0)
+(defbend ($nat_is_eq :inline (:from "Nat.is_eq" "base:791")) ((_a_0 bend-nat) (_b_0 bend-nat)) boolean
   ($cmp_is_eq (cmp-new _a_0 _b_0)))
 
-(declaim (ftype (function (maybe t) (values t &optional)) $maybe_default))
-(declaim (inline $maybe_default))
-;; bend: Maybe.default Base/base.bend:893
-(defun $maybe_default (_m_0 _d_0)
-  (cond
-    ((none-p _m_0)
-     _d_0)
-    (t
-     (let* ((_x_0 (bend-some-value _m_0)))
-    _x_0))))
+(defbend ($maybe_default :inline (:from "Maybe.default" "base:893")) ((_m_0 maybe) (_d_0 t)) t
+  (if (none-p _m_0)
+    _d_0
+    (let ((_x_0 (bend-some-value _m_0))) _x_0)))
 
-(declaim (ftype (function (function maybe) (values maybe &optional)) $maybe_map))
-(declaim (inline $maybe_map))
-;; bend: Maybe.map Base/base.bend:910
-(defun $maybe_map (_f_0 _m_0)
-  (cond
-    ((none-p _m_0)
-     +none+)
-    (t
-     (let* ((_x_0 (bend-some-value _m_0)))
-    (make-bend-some (funcall _f_0 _x_0))))))
+(defbend ($maybe_map :inline (:from "Maybe.map" "base:910")) ((_f_0 function) (_m_0 maybe)) maybe
+  (if (none-p _m_0)
+    +none+
+    (let ((_x_0 (bend-some-value _m_0))) (make-bend-some (funcall _f_0 _x_0)))))
 
-(declaim (ftype (function (list bend-nat) (values maybe &optional)) $list_get))
-;; bend: List.get Base/base.bend:1052
-(defun $list_get ($0 $1)
-  (declare (type list $0) (type bend-nat $1))
-  (cl:prog ()
-   :loop
-    (let* ((_xs_0 $0)
-          (_n_0 $1))
-        (cond
-    ((null _xs_0)
-     (cl:return +none+))
-    (t
-     (let* ((_h_0 (car _xs_0))
-        (_t_0 (the list (cdr _xs_0))))
-    (cond
-    ((= _n_0 0)
-     (cl:return (make-bend-some _h_0)))
-    (t
-     (let* ((_p_0 (- _n_0 1)))
-    (cl:progn (cl:psetq $0 _t_0 $1 _p_0) (cl:go :loop)))))))))))
+(defbend ($list_get (:from "List.get" "base:1052")) ((_xs_0 list) (_n_0 bend-nat)) maybe
+  (tail-loop (_xs_0 _n_0)
+    (if (null _xs_0)
+      (done +none+)
+      (let* (
+          (_h_0 (car _xs_0))
+          (_t_0 (the list (cdr _xs_0))))
+        (if (= _n_0 0)
+          (done (make-bend-some _h_0))
+          (let ((_p_0 (- _n_0 1))) (again _t_0 _p_0)))))))
 
 ; ---- Public Exports ----

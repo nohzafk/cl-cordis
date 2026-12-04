@@ -14,6 +14,137 @@
     (when (and s (boundp s) (member :system-tlabs (symbol-value s)))
       (pushnew :bend-arena *features*))))
 
+(cl:defmacro defbend (head parameters result &body body)
+  (let* ((name (if (consp head) (first head) head))
+         (options (when (consp head) (rest head)))
+         (returns (cond ((eq result '*) '*)
+                        ((and (consp result) (eq (first result) 'values))
+                         (append result '(&optional)))
+                        (t (list 'values result '&optional)))))
+    (append (list 'progn
+                  (list 'declaim (list 'ftype (list 'function (mapcar #'second parameters) returns) name)))
+            (when (member :inline options) (list (list 'declaim (list 'inline name))))
+            (list (list* 'defun name (mapcar #'first parameters)
+                         (let ((typed (unless (member :shared-slots options)
+                                        (remove 't parameters :key #'second))))
+                           (if typed
+                               (cons (cons 'declare (mapcar (lambda (p) (list 'type (second p) (first p))) typed)) body)
+                               body))))
+            (when (member :kept options) (list (list 'declaim (list 'notinline name)))))))
+
+;; The local macros of the loop forms below are on the symbols the form itself spells: a loop
+;; inlined into another package's code keeps the symbols of the package it was read in.
+(cl:eval-when (:compile-toplevel :load-toplevel :execute)
+  (cl:defun %local-name (name tree)
+    (labels ((find-in (x)
+               (when (and (symbolp (car x)) (car x) (string= (symbol-name (car x)) name))
+                 (return-from %local-name (car x)))
+               (loop for tail = x then (cdr tail) while (consp tail)
+                     do (when (consp (car tail)) (find-in (car tail))))))
+      (when (consp tree) (find-in tree))
+      (intern name *package*))))
+
+(cl:defmacro tail-loop (slots body)
+  `(cl:prog ()
+      :loop
+       (cl:macrolet ((,(%local-name "AGAIN" body) (&rest args)
+                       (list 'cl:progn
+                             (cons 'cl:psetq (mapcan #'list ',slots args))
+                             '(cl:go :loop)))
+                     (,(%local-name "DONE" body) (value)
+                       (list 'cl:return value)))
+         ,body)))
+
+;; Cells belong to the loop until it returns: no other code sees a tail set.
+(cl:defmacro collect-loop (slots body)
+  (let ((head (intern "$HEAD" *package*))
+        (last (intern "$LAST" *package*))
+        (result (intern "$R" *package*))
+        (cell (intern "$CELL" *package*)))
+    `(cl:prog ((,head nil) (,last nil) (,result nil))
+        (declare (type list ,head ,result) (type (or null cons) ,last))
+        :loop
+         (cl:macrolet ((,(%local-name "COLLECT" body) (element)
+                         (list 'cl:let (list (list ',cell (list 'cons element nil)))
+                               '(cl:if ,last (cl:setf (cl:cdr ,last) ,cell) (cl:setq ,head ,cell))
+                               '(cl:setq ,last ,cell)))
+                       (,(%local-name "AGAIN" body) (&rest args)
+                         (list 'cl:progn
+                               (cons 'cl:psetq (mapcan #'list ',slots args))
+                               '(cl:go :loop)))
+                       (,(%local-name "DONE" body) (value)
+                         (list 'cl:progn (list 'cl:setq ',result value) '(cl:go :done))))
+           ,body)
+        :done
+         (cl:when (cl:null ,last) (cl:return ,result))
+         (cl:setf (cl:cdr ,last) ,result)
+         (cl:return ,head))))
+
+(cl:defmacro buffer-loop (slots body)
+  (let ((buffer (intern "$FB" *package*))
+        (pos (intern "$FP" *package*)))
+    `(cl:prog ((,buffer "") (,pos 0))
+        (declare (type bend-str ,buffer) (type fixnum ,pos))
+        :loop
+         (cl:macrolet ((,(%local-name "PUT-CHAR" body) (piece)
+                         (list 'multiple-value-setq '(,buffer ,pos) (list 'bfwd-con ',buffer ',pos piece)))
+                       (,(%local-name "PUT-STRING" body) (piece)
+                         (list 'multiple-value-setq '(,buffer ,pos) (list 'bfwd-append ',buffer ',pos piece)))
+                       (,(%local-name "AGAIN" body) (&rest args)
+                         (list 'cl:progn
+                               (cons 'cl:psetq (mapcan #'list ',slots args))
+                               '(cl:go :loop)))
+                       (,(%local-name "DONE" body) (value)
+                         (list 'cl:return (list 'bfwd-done ',buffer ',pos value))))
+           ,body))))
+
+(cl:defmacro frame-loop (slots result body &rest clauses)
+  (let* ((stack (intern "$K" *package*))
+         (values-p (consp result))
+         (results (if values-p result (list result)))
+         (many (cdr clauses))
+         (pop-form (list 'cl:pop stack)))
+    (labels ((resume-form (clause)
+               (destructuring-bind (resume saved form) clause
+                 (assert (string= (symbol-name resume) "RESUME"))
+                 (cond (saved
+                        `(let* ,(loop for var in (reverse saved)
+                                     collect (if (consp var)
+                                                 `(,(first var) (the ,(second var) ,pop-form))
+                                                 `(,var ,pop-form)))
+                           ,form))
+                       (many form)
+                       (t `(cl:progn ,pop-form ,form))))))
+      `(cl:macrolet ((,(%local-name "AGAIN" (cons body clauses)) (&rest args)
+                       (list 'cl:progn
+                             (cons 'cl:psetq (mapcan #'list ',slots args))
+                             '(cl:go :loop)))
+                     (,(%local-name "SAVE" (cons body clauses)) ,(if many '(site saved) '(saved))
+                       (cons 'cl:progn
+                             (append (mapcar (lambda (var) (list 'cl:push var ',stack))
+                                             ,(if many 'saved '(or saved '(nil))))
+                                     ,(when many `(list (list 'cl:push site ',stack))))))
+                     (,(%local-name "YIELD" (cons body clauses)) (&rest args)
+                       (assert (= (length args) ,(length results)))
+                       (list 'cl:progn
+                             ,(if values-p
+                                  `(cons 'cl:psetq (mapcan #'list ',results args))
+                                  `(list 'cl:setq ',result (first args)))
+                             '(cl:go :unwind)))
+                     (,(%local-name "YIELD-VALUES" (cons body clauses)) (value)
+                       (list 'cl:progn
+                             (list 'cl:multiple-value-setq ',results value)
+                             '(cl:go :unwind))))
+         (cl:prog ((,stack nil) ,@(mapcar (lambda (var) (list var nil)) results))
+           :loop ,body
+           :unwind
+            (cl:when (cl:null ,stack) (cl:return ,(if values-p (cons 'values results) result)))
+            ,(if many
+                 `(cl:case ,pop-form
+                    ,@(loop for rest on clauses for i from 0
+                            collect (list (if (cdr rest) i 'cl:t) (resume-form (car rest)))))
+                 (resume-form (first clauses))))))))
+
 (deftype bend-nat () '(unsigned-byte 48))
 (deftype bend-u32 () '(unsigned-byte 32))
 
@@ -26,9 +157,10 @@
 (defstruct (eq-cmp (:constructor make-eq ()) (:copier nil)))
 (defstruct (gt (:constructor make-gt ()) (:copier nil)))
 (deftype bend-cmp () '(or lt eq-cmp gt))
-(defparameter +lt+ (make-lt))
-(defparameter +eq+ (make-eq))
-(defparameter +gt+ (make-gt))
+(declaim (type lt +lt+) (type eq-cmp +eq+) (type gt +gt+))
+(sb-ext:define-load-time-global +lt+ (make-lt))
+(sb-ext:define-load-time-global +eq+ (make-eq))
+(sb-ext:define-load-time-global +gt+ (make-gt))
 (declaim (inline lt-p eq-p gt-p cmp-new))
 (defun eq-p (x) (eq-cmp-p x))
 (defun cmp-new (a b)
@@ -41,7 +173,8 @@
   (head nil :read-only t)
   (tail nil :read-only t))
 (deftype bend-word () '(or wnil wcon))
-(defparameter +wnil+ (make-wnil))
+(declaim (type wnil +wnil+))
+(sb-ext:define-load-time-global +wnil+ (make-wnil))
 
 (defun word-to-u32 (w)
   (let ((x 0))
@@ -364,6 +497,7 @@
   (flat nil))
 
 (deftype bend-string-val () '(or bend-str bstr-slice bstr-cat))
+#+sbcl (declaim (sb-ext:freeze-type tuple lt eq-cmp gt wnil wcon bthunk bstr-slice bstr-cat))
 
 (defun bstr-flatten (s)
   (or (bstr-cat-flat s)
@@ -430,7 +564,8 @@
 (defun bstr-norm (s)
   (if (bstr-cat-p s) (bstr-flatten s) s))
 
-(defparameter +ascii-strings+
+(declaim (type (simple-vector 128) +ascii-strings+))
+(sb-ext:define-load-time-global +ascii-strings+
   (let ((v (make-array 128)))
     (dotimes (i 128 v)
       (setf (svref v i) (make-string 1 :element-type 'character :initial-element (code-char i))))))

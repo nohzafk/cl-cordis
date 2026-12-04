@@ -37,174 +37,112 @@
 (defstruct (plan (:constructor make-plan (order blocked)) (:copier nil))
   (order nil :type list :read-only t)
   (blocked nil :type list :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type plan))
 (declaim (inline make-got))
 (defstruct (got (:constructor make-got (c rest-slot)) (:copier nil))
   (c nil :read-only t)
   (rest-slot nil :type list :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type got))
 (declaim (inline make-stuck))
 (defstruct (stuck (:constructor make-stuck (all)) (:copier nil))
   (all nil :type list :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type stuck))
 (deftype pick () '(or got stuck))
 
 ; ---- Compiled Definitions ----
-(declaim (ftype (function (plan) (values list &optional)) $order_of))
-(declaim (inline $order_of))
-;; bend: order_of bend/plan/core.bend:13
-(defun $order_of (_p_0)
-  (let* ((_o_0 (plan-order _p_0)))
-    _o_0))
+(defbend ($order_of :inline (:from "order_of" "plan:13")) ((_p_0 plan)) list
+  (let ((_o_0 (plan-order _p_0))) _o_0))
 
-(declaim (ftype (function (plan) (values list &optional)) $blocked_of))
-(declaim (inline $blocked_of))
-;; bend: blocked_of bend/plan/core.bend:18
-(defun $blocked_of (_p_0)
-  (let* ((_b_0 (plan-blocked _p_0)))
-    _b_0))
+(defbend ($blocked_of :inline (:from "blocked_of" "plan:18")) ((_p_0 plan)) list
+  (let ((_b_0 (plan-blocked _p_0))) _b_0))
 
-(declaim (ftype (function (cl-cordis.core.comp::comp pick) (values pick &optional)) $pick_cons))
-(declaim (inline $pick_cons))
-;; bend: pick.cons bend/plan/core.bend:28
-(defun $pick_cons (_h_0 _r_0)
-  (cond
-    ((got-p _r_0)
-     (let* ((_c_0 (the cl-cordis.core.comp::comp (got-c _r_0)))
+(defbend ($pick_cons :inline (:from "pick.cons" "plan:28")) ((_h_0 cl-cordis.core.comp::comp) (_r_0 pick)) pick
+  (if (got-p _r_0)
+    (let* (
+        (_c_0 (the cl-cordis.core.comp::comp (got-c _r_0)))
         (_rest_0 (got-rest-slot _r_0)))
-    (make-got _c_0 (cons _h_0 _rest_0))))
-    (t
-     (let* ((_all_0 (stuck-all _r_0)))
-    (make-stuck (cons _h_0 _all_0))))))
+      (make-got _c_0 (cons _h_0 _rest_0)))
+    (let ((_all_0 (stuck-all _r_0))) (make-stuck (cons _h_0 _all_0)))))
 
-(declaim (ftype (function (boolean cl-cordis.core.comp::comp list pick) (values pick &optional)) $pick_put))
-(declaim (inline $pick_put))
-;; bend: pick.put bend/plan/core.bend:35
-(defun $pick_put (_ok_0 _h_0 _t_0 _r_0)
-  (cond
-    (_ok_0
-     (make-got _h_0 _t_0))
-    (t
-     ($pick_cons _h_0 _r_0))))
+(defbend ($pick_put :inline (:from "pick.put" "plan:35")) ((_ok_0 boolean) (_h_0 cl-cordis.core.comp::comp) (_t_0 list) (_r_0 pick)) pick
+  (if _ok_0 (make-got _h_0 _t_0) ($pick_cons _h_0 _r_0)))
 
-(declaim (ftype (function (list list) (values pick &optional)) $pick))
-;; bend: pick bend/plan/core.bend:42
-(defun $pick ($0 $1)
-  (declare (type list $0) (type list $1))
-  (cl:prog (($k nil) ($r nil))
-    :loop
-    (let* ((_cs_0 $0) (_avail_0 $1))
-      (cond
-        ((null _cs_0) (cl:progn (cl:setq $r (make-stuck nil)) (cl:go :unwind)))
-        (t
-          (let* ((_h_0 (the cl-cordis.core.comp::comp (car _cs_0)))
-                  (_t_0 (the list (cdr _cs_0)))
-                  (_ok_0 (cl-cordis.core.comp::$ready _h_0 _avail_0)))
-            (cond
-              (_ok_0 (cl:progn (cl:setq $r (make-got _h_0 _t_0)) (cl:go :unwind)))
-              (t (cl:progn (cl:push _h_0 $k) (cl:psetq $0 _t_0 $1 _avail_0) (cl:go :loop))))))))
-    :unwind
-    (cl:when (cl:null $k) (cl:return $r))
-    (let* ((_h_0 (the cl-cordis.core.comp::comp (cl:pop $k)))) (cl:setq $r ($pick_cons _h_0 $r)))
-    (cl:go :unwind)))
+(defbend ($pick (:from "pick" "plan:42")) ((_cs_0 list) (_avail_0 list)) pick
+  (frame-loop (_cs_0 _avail_0) $r
+    (if (null _cs_0)
+      (yield (make-stuck nil))
+      (let* (
+          (_h_0 (the cl-cordis.core.comp::comp (car _cs_0)))
+          (_t_0 (the list (cdr _cs_0)))
+          (_ok_0 (cl-cordis.core.comp::$ready _h_0 _avail_0)))
+        (if _ok_0
+          (yield (make-got _h_0 _t_0))
+          (cl:progn (save (_h_0)) (again _t_0 _avail_0)))))
+    (resume ((_h_0 cl-cordis.core.comp::comp)) (yield ($pick_cons _h_0 $r)))))
 
-(declaim (ftype (function (cl-cordis.core.comp::comp plan) (values plan &optional)) $plan_cons))
-(declaim (inline $plan_cons))
-;; bend: plan.cons bend/plan/core.bend:49
-(defun $plan_cons (_c_0 _p_0)
-  (let* ((_o_0 (plan-order _p_0))
-        (_b_0 (plan-blocked _p_0)))
+(defbend ($plan_cons :inline (:from "plan.cons" "plan:49")) ((_c_0 cl-cordis.core.comp::comp) (_p_0 plan)) plan
+  (let* (
+      (_o_0 (plan-order _p_0))
+      (_b_0 (plan-blocked _p_0)))
     (make-plan (cons _c_0 _o_0) _b_0)))
 
-(declaim (ftype (function (pick list function) (values plan &optional)) $schedule_next))
-(declaim (inline $schedule_next))
-;; bend: schedule.next bend/plan/core.bend:54
-(defun $schedule_next (_r_0 _avail_0 _k_0)
-  (cond
-    ((stuck-p _r_0)
-     (let* ((_all_0 (stuck-all _r_0)))
-    (make-plan nil _all_0)))
-    (t
-     (let* ((_c_0 (the cl-cordis.core.comp::comp (got-c _r_0)))
+(defbend ($schedule_next :inline (:from "schedule.next" "plan:54")) ((_r_0 pick) (_avail_0 list) (_k_0 function)) plan
+  (if (stuck-p _r_0)
+    (let ((_all_0 (stuck-all _r_0))) (make-plan nil _all_0))
+    (let* (
+        (_c_0 (the cl-cordis.core.comp::comp (got-c _r_0)))
         (_rest_0 (got-rest-slot _r_0))
         (_x_0 (cl-cordis.core.comp::$provides _c_0)))
-    ($plan_cons _c_0 (funcall (funcall _k_0 (append _avail_0 _x_0)) _rest_0))))))
+      ($plan_cons _c_0 (funcall (funcall _k_0 (append _avail_0 _x_0)) _rest_0)))))
 
-(declaim (ftype (function (bend-nat list list) (values plan &optional)) $schedule))
-;; bend: schedule bend/plan/core.bend:63
-(defun $schedule (_fuel_0 _avail_0 _cs_0)
-  (cond
-    ((= _fuel_0 0)
-     (make-plan nil _cs_0))
-    (t
-     (let* ((_f_0 (- _fuel_0 1))
+(defbend ($schedule (:from "schedule" "plan:63")) ((_fuel_0 bend-nat) (_avail_0 list) (_cs_0 list)) plan
+  (if (= _fuel_0 0)
+    (make-plan nil _cs_0)
+    (let* (
+        (_f_0 (- _fuel_0 1))
         (_r_0 ($pick _cs_0 _avail_0)))
-    (cond
-    ((stuck-p _r_0)
-     (let* ((_all_0 (stuck-all _r_0)))
-    (make-plan nil _all_0)))
-    (t
-     (let* ((_c_0 (the cl-cordis.core.comp::comp (got-c _r_0)))
-        (_rest_0 (got-rest-slot _r_0))
-        (_x_0 (cl-cordis.core.comp::$provides _c_0))
-        (_x_1 (append _avail_0 _x_0)))
-    ($plan_cons _c_0 (funcall (lambda (_x_2) ($schedule _f_0 _x_1 _x_2)) _rest_0)))))))))
+      (if (stuck-p _r_0)
+        (let ((_all_0 (stuck-all _r_0))) (make-plan nil _all_0))
+        (let* (
+            (_c_0 (the cl-cordis.core.comp::comp (got-c _r_0)))
+            (_rest_0 (got-rest-slot _r_0))
+            (_x_0 (cl-cordis.core.comp::$provides _c_0))
+            (_x_1 (append _avail_0 _x_0)))
+          ($plan_cons _c_0 (funcall (lambda (_x_2) ($schedule _f_0 _x_1 _x_2)) _rest_0)))))))
 
-(declaim (ftype (function (list list) (values plan &optional)) $plan))
-(declaim (inline $plan))
-;; bend: plan bend/plan/core.bend:70
-(defun $plan (_root_0 _cs_0)
+(defbend ($plan :inline (:from "plan" "plan:70")) ((_root_0 list) (_cs_0 list)) plan
   ($schedule (length _cs_0) _root_0 _cs_0))
 
 ; ---- Public Exports ----
-(declaim (ftype (function (plan) (values list &optional)) order-of))
-;; bend: order_of bend/plan/core.bend:13, public entry
-(defun order-of (a0)
+(defbend (order-of :entry (:from "order_of" "plan:13")) ((a0 plan)) list
   ($order_of a0))
 
-(declaim (ftype (function (plan) (values list &optional)) order_of))
-;; bend: order_of bend/plan/core.bend:13, public entry
-(defun order_of (a0)
+(defbend (order_of :entry (:from "order_of" "plan:13")) ((a0 plan)) list
   (order-of a0))
 
-(declaim (ftype (function (plan) (values list &optional)) blocked-of))
-;; bend: blocked_of bend/plan/core.bend:18, public entry
-(defun blocked-of (a0)
+(defbend (blocked-of :entry (:from "blocked_of" "plan:18")) ((a0 plan)) list
   ($blocked_of a0))
 
-(declaim (ftype (function (plan) (values list &optional)) blocked_of))
-;; bend: blocked_of bend/plan/core.bend:18, public entry
-(defun blocked_of (a0)
+(defbend (blocked_of :entry (:from "blocked_of" "plan:18")) ((a0 plan)) list
   (blocked-of a0))
 
-(declaim (ftype (function (cl-cordis.core.comp::comp pick) (values pick &optional)) pick-cons))
-;; bend: pick.cons bend/plan/core.bend:28, public entry
-(defun pick-cons (a0 a1)
+(defbend (pick-cons :entry (:from "pick.cons" "plan:28")) ((a0 cl-cordis.core.comp::comp) (a1 pick)) pick
   ($pick_cons a0 a1))
 
-(declaim (ftype (function (boolean cl-cordis.core.comp::comp list pick) (values pick &optional)) pick-put))
-;; bend: pick.put bend/plan/core.bend:35, public entry
-(defun pick-put (a0 a1 a2 a3)
+(defbend (pick-put :entry (:from "pick.put" "plan:35")) ((a0 boolean) (a1 cl-cordis.core.comp::comp) (a2 list) (a3 pick)) pick
   ($pick_put a0 a1 a2 a3))
 
-(declaim (ftype (function (list list) (values pick &optional)) pick))
-;; bend: pick bend/plan/core.bend:42, public entry
-(defun pick (a0 a1)
+(defbend (pick :entry (:from "pick" "plan:42")) ((a0 list) (a1 list)) pick
   ($pick a0 a1))
 
-(declaim (ftype (function (cl-cordis.core.comp::comp plan) (values plan &optional)) plan-cons))
-;; bend: plan.cons bend/plan/core.bend:49, public entry
-(defun plan-cons (a0 a1)
+(defbend (plan-cons :entry (:from "plan.cons" "plan:49")) ((a0 cl-cordis.core.comp::comp) (a1 plan)) plan
   ($plan_cons a0 a1))
 
-(declaim (ftype (function (pick list function) (values plan &optional)) schedule-next))
-;; bend: schedule.next bend/plan/core.bend:54, public entry
-(defun schedule-next (a0 a1 a2)
+(defbend (schedule-next :entry (:from "schedule.next" "plan:54")) ((a0 pick) (a1 list) (a2 function)) plan
   ($schedule_next a0 a1 a2))
 
-(declaim (ftype (function (bend-nat list list) (values plan &optional)) schedule))
-;; bend: schedule bend/plan/core.bend:63, public entry
-(defun schedule (a0 a1 a2)
+(defbend (schedule :entry (:from "schedule" "plan:63")) ((a0 bend-nat) (a1 list) (a2 list)) plan
   ($schedule (nat-in a0) a1 a2))
 
-(declaim (ftype (function (list list) (values plan &optional)) plan))
-;; bend: plan bend/plan/core.bend:70, public entry
-(defun plan (a0 a1)
+(defbend (plan :entry (:from "plan" "plan:70")) ((a0 list) (a1 list)) plan
   ($plan a0 a1))

@@ -132,835 +132,488 @@
 (declaim (inline make-entry))
 (defstruct (entry (:constructor make-entry (plugin)) (:copier nil))
   (plugin 0 :type bend-nat :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type entry))
 (declaim (inline make-owner))
 (defstruct (owner (:constructor make-owner (plugin)) (:copier nil))
   (plugin 0 :type bend-nat :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type owner))
 (defstruct (default (:constructor make-default ()) (:copier nil)))
+#+sbcl (declaim (sb-ext:freeze-type default))
 (declaim (type default +default+))
-(defparameter +default+ (make-default))
+(sb-ext:define-load-time-global +default+ (make-default))
 (declaim (inline make-token))
 (defstruct (token (:constructor make-token (activation call position-slot)) (:copier nil))
   (activation 0 :type bend-nat :read-only t)
   (call 0 :type bend-nat :read-only t)
   (position-slot 0 :type bend-nat :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type token))
 (declaim (inline make-bend-open))
 (defstruct (bend-open (:constructor make-bend-open (call snapshot)) (:copier nil))
   (call 0 :type bend-nat :read-only t)
   (snapshot nil :type list :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type bend-open))
 (declaim (inline make-calls))
 (defstruct (calls (:constructor make-calls (activation next open-slot)) (:copier nil))
   (activation 0 :type bend-nat :read-only t)
   (next 0 :type bend-nat :read-only t)
   (open-slot nil :type list :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type calls))
 (declaim (inline make-opened))
 (defstruct (opened (:constructor make-opened (call state)) (:copier nil))
   (call 0 :type bend-nat :read-only t)
   (state nil :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type opened))
 (declaim (inline make-resolved))
 (defstruct (resolved (:constructor make-resolved (link)) (:copier nil))
   (link nil :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type resolved))
 (defstruct (unissued (:constructor make-unissued ()) (:copier nil)))
+#+sbcl (declaim (sb-ext:freeze-type unissued))
 (declaim (type unissued +unissued+))
-(defparameter +unissued+ (make-unissued))
+(sb-ext:define-load-time-global +unissued+ (make-unissued))
 (defstruct (ended (:constructor make-ended ()) (:copier nil)))
+#+sbcl (declaim (sb-ext:freeze-type ended))
 (declaim (type ended +ended+))
-(defparameter +ended+ (make-ended))
+(sb-ext:define-load-time-global +ended+ (make-ended))
 (defstruct (stale (:constructor make-stale ()) (:copier nil)))
+#+sbcl (declaim (sb-ext:freeze-type stale))
 (declaim (type stale +stale+))
-(defparameter +stale+ (make-stale))
+(sb-ext:define-load-time-global +stale+ (make-stale))
 (declaim (inline make-issued))
 (defstruct (issued (:constructor make-issued (token state)) (:copier nil))
   (token nil :read-only t)
   (state nil :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type issued))
 (deftype link () '(or owner default))
 (deftype open-2 () '(or bend-open))
 (deftype outcome () '(or resolved unissued ended stale))
 
 ; ---- Compiled Definitions ----
-(declaim (ftype (function (bend-nat list) (values boolean &optional)) $contains))
-;; bend: contains bend/hooks/core.bend:11
-(defun $contains (_plugin_0 _entries_0)
-  (cond
-    ((null _entries_0)
-     nil)
-    (t
-     (let* ((_t_0 (the entry (car _entries_0)))
-        (_t_1 (the list (cdr _entries_0))))
-    (let* ((_owner_0 (entry-plugin _t_0)))
-    (or (cl-cordis.base::$nat_is_eq _plugin_0 _owner_0) ($contains _plugin_0 _t_1)))))))
+(defbend ($contains (:from "contains" "hooks:11")) ((_plugin_0 bend-nat) (_entries_0 list)) boolean
+  (if (null _entries_0)
+    nil
+    (let* (
+        (_t_0 (the entry (car _entries_0)))
+        (_t_1 (the list (cdr _entries_0)))
+        (_owner_0 (entry-plugin _t_0)))
+      (or (cl-cordis.base::$nat_is_eq _plugin_0 _owner_0) ($contains _plugin_0 _t_1)))))
 
-(declaim (ftype (function (boolean bend-nat list) (values cl-cordis.base::maybe &optional)) $add_put))
-(declaim (inline $add_put))
-;; bend: add.put bend/hooks/core.bend:18
-(defun $add_put (_hit_0 _plugin_0 _entries_0)
-  (cond
-    (_hit_0
-     cl-cordis.base::+none+)
-    (t
-     (let* ((_x_0 (cons (make-entry _plugin_0) nil)))
-    (cl-cordis.base::make-bend-some (append _entries_0 _x_0))))))
+(defbend ($add_put :inline (:from "add.put" "hooks:18")) ((_hit_0 boolean) (_plugin_0 bend-nat) (_entries_0 list)) cl-cordis.base::maybe
+  (if _hit_0
+    cl-cordis.base::+none+
+    (let ((_x_0 (cons (make-entry _plugin_0) nil))) (append _entries_0 _x_0))))
 
-(declaim (ftype (function (bend-nat list) (values cl-cordis.base::maybe &optional)) $add))
-(declaim (inline $add))
-;; bend: add bend/hooks/core.bend:25
-(defun $add (_plugin_0 _entries_0)
+(defbend ($add :inline (:from "add" "hooks:25")) ((_plugin_0 bend-nat) (_entries_0 list)) cl-cordis.base::maybe
   ($add_put ($contains _plugin_0 _entries_0) _plugin_0 _entries_0))
 
-(declaim (ftype (function (boolean bend-nat list) (values list &optional)) $remove_put))
-(declaim (inline $remove_put))
-;; bend: remove.put bend/hooks/core.bend:29
-(defun $remove_put (_hit_0 _owner_0 _rest_0)
-  (cond
-    (_hit_0
-     _rest_0)
-    (t
-     (cons (make-entry _owner_0) _rest_0))))
+(defbend ($remove_put :inline (:from "remove.put" "hooks:29")) ((_hit_0 boolean) (_owner_0 bend-nat) (_rest_0 list)) list
+  (if _hit_0 _rest_0 (cons (make-entry _owner_0) _rest_0)))
 
-(declaim (ftype (function (bend-nat list) (values list &optional)) $remove))
-;; bend: remove bend/hooks/core.bend:36
-(defun $remove ($0 $1)
-  (declare (type bend-nat $0) (type list $1))
-  (cl:prog (($k nil) ($r nil))
-    :loop
-    (let* ((_plugin_0 $0) (_entries_0 $1))
-      (cond
-        ((null _entries_0) (cl:progn (cl:setq $r nil) (cl:go :unwind)))
-        (t
-          (let* ((_t_0 (the entry (car _entries_0))) (_t_1 (the list (cdr _entries_0))))
-            (let* ((_owner_0 (entry-plugin _t_0)))
-              (cl:progn
-                (cl:push _plugin_0 $k)
-                (cl:push _owner_0 $k)
-                (cl:psetq $0 _plugin_0 $1 _t_1)
-                (cl:go :loop)))))))
-    :unwind
-    (cl:when (cl:null $k) (cl:return $r))
-    (let* ((_owner_0 (the bend-nat (cl:pop $k))) (_plugin_0 (the bend-nat (cl:pop $k))))
-      (cl:setq
-        $r
-        (cl:let (($r (the list $r))) ($remove_put (cl-cordis.base::$nat_is_eq _plugin_0 _owner_0) _owner_0 $r))))
-    (cl:go :unwind)))
+(defbend ($remove (:from "remove" "hooks:36")) (($0 bend-nat) ($1 list)) list
+  (frame-loop ($0 $1) $r
+    (let* (
+        (_plugin_0 $0)
+        (_entries_0 $1))
+      (if (null _entries_0)
+        (yield nil)
+        (let* (
+            (_t_0 (the entry (car _entries_0)))
+            (_t_1 (the list (cdr _entries_0)))
+            (_owner_0 (entry-plugin _t_0)))
+          (cl:progn (save (_plugin_0 _owner_0)) (again _plugin_0 _t_1)))))
+    (resume ((_plugin_0 bend-nat) (_owner_0 bend-nat))
+      (yield (cl:let (($r (the list $r))) ($remove_put (cl-cordis.base::$nat_is_eq _plugin_0 _owner_0) _owner_0 $r))))))
 
-(declaim (ftype (function (cl-cordis.base::maybe list) (values list &optional)) $rejoin_keep))
-(declaim (inline $rejoin_keep))
-;; bend: rejoin.keep bend/hooks/core.bend:52
-(defun $rejoin_keep (_m_0 _es_0)
-  (cond
-    ((cl-cordis.base::none-p _m_0)
-     _es_0)
-    (t
-     (let* ((_added_0 (the list (cl-cordis.base::bend-some-value _m_0))))
-    _added_0))))
+(defbend ($rejoin_keep :inline (:from "rejoin.keep" "hooks:52")) ((_m_0 cl-cordis.base::maybe) (_es_0 list)) list
+  (if (cl-cordis.base::none-p _m_0)
+    _es_0
+    (let ((_added_0 (the list _m_0))) _added_0)))
 
-(declaim (ftype (function (boolean bend-nat list) (values list &optional)) $rejoin))
-(declaim (inline $rejoin))
-;; bend: rejoin bend/hooks/core.bend:59
-(defun $rejoin (_wraps_0 _plugin_0 _entries_0)
-  (cond
-    (_wraps_0
-     ($rejoin_keep ($add _plugin_0 _entries_0) _entries_0))
-    (t
-     ($remove _plugin_0 _entries_0))))
+(defbend ($rejoin :inline (:from "rejoin" "hooks:59")) ((_wraps_0 boolean) (_plugin_0 bend-nat) (_entries_0 list)) list
+  (if _wraps_0 ($rejoin_keep ($add _plugin_0 _entries_0) _entries_0) ($remove _plugin_0 _entries_0)))
 
-(declaim (ftype (function (cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) $index_next))
-(declaim (inline $index_next))
-;; bend: index.next bend/hooks/core.bend:66
-(defun $index_next (_m_0)
-  (cond
-    ((cl-cordis.base::none-p _m_0)
-     cl-cordis.base::+none+)
-    (t
-     (let* ((_n_0 (the bend-nat (cl-cordis.base::bend-some-value _m_0))))
-    (cl-cordis.base::make-bend-some (nat-chk (+ _n_0 1)))))))
+(defbend ($index_next :inline (:from "index.next" "hooks:66")) ((_m_0 cl-cordis.base::maybe)) cl-cordis.base::maybe
+  (if (cl-cordis.base::none-p _m_0)
+    cl-cordis.base::+none+
+    (let ((_n_0 (the bend-nat _m_0))) (nat-chk (+ _n_0 1)))))
 
-(declaim (ftype (function (boolean cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) $index_put))
-(declaim (inline $index_put))
-;; bend: index.put bend/hooks/core.bend:73
-(defun $index_put (_hit_0 _rest_0)
-  (cond
-    (_hit_0
-     (cl-cordis.base::make-bend-some 0))
-    (t
-     ($index_next _rest_0))))
+(defbend ($index_put :inline (:from "index.put" "hooks:73")) ((_hit_0 boolean) (_rest_0 cl-cordis.base::maybe)) cl-cordis.base::maybe
+  (if _hit_0 0 ($index_next _rest_0)))
 
-(declaim (ftype (function (bend-nat list) (values cl-cordis.base::maybe &optional)) $index))
-;; bend: index bend/hooks/core.bend:81
-(defun $index ($0 $1)
-  (declare (type bend-nat $0) (type list $1))
-  (cl:prog (($k nil) ($r nil))
-    :loop
-    (let* ((_plugin_0 $0) (_entries_0 $1))
-      (cond
-        ((null _entries_0) (cl:progn (cl:setq $r cl-cordis.base::+none+) (cl:go :unwind)))
-        (t
-          (let* ((_t_0 (the entry (car _entries_0))) (_t_1 (the list (cdr _entries_0))))
-            (let* ((_owner_0 (entry-plugin _t_0)) (_hit_0 (cl-cordis.base::$nat_is_eq _plugin_0 _owner_0)))
-              (cond
-                (_hit_0 (cl:progn (cl:setq $r (cl-cordis.base::make-bend-some 0)) (cl:go :unwind)))
-                (t (cl:progn (cl:push nil $k) (cl:psetq $0 _plugin_0 $1 _t_1) (cl:go :loop)))))))))
-    :unwind
-    (cl:when (cl:null $k) (cl:return $r))
-    (cl:progn (cl:pop $k) (cl:setq $r ($index_next $r)))
-    (cl:go :unwind)))
+(defbend ($index (:from "index" "hooks:81")) ((_plugin_0 bend-nat) (_entries_0 list)) cl-cordis.base::maybe
+  (frame-loop (_plugin_0 _entries_0) $r
+    (if (null _entries_0)
+      (yield cl-cordis.base::+none+)
+      (let* (
+          (_t_0 (the entry (car _entries_0)))
+          (_t_1 (the list (cdr _entries_0)))
+          (_owner_0 (entry-plugin _t_0))
+          (_hit_0 (cl-cordis.base::$nat_is_eq _plugin_0 _owner_0)))
+        (if _hit_0
+          (yield 0)
+          (cl:progn (save ()) (again _plugin_0 _t_1)))))
+    (resume () (yield ($index_next $r)))))
 
-(declaim (ftype (function (bend-nat bend-nat list) (values list &optional)) $place))
-;; bend: place bend/hooks/core.bend:89
-(defun $place ($0 $1 $2)
-  (declare (type bend-nat $0) (type bend-nat $1) (type list $2))
-  (cl:prog (($head nil) ($last nil) ($r nil))
-    (declare (type list $head $r) (type (or null cons) $last))
-    :loop
-    (let* ((_plugin_0 $0) (_n_0 $1) (_es_0 $2))
-      (cond
-        ((= _n_0 0) (cl:progn (cl:setq $r (cons (make-entry _plugin_0) _es_0)) (cl:go :done)))
-        (t
-          (let* ((_k_0 (- _n_0 1)))
-            (cond
-              ((null _es_0) (cl:progn (cl:setq $r (cons (make-entry _plugin_0) nil)) (cl:go :done)))
-              (t
-                (let* ((_e_0 (the entry (car _es_0))) (_t_0 (the list (cdr _es_0))))
-                  (cl:progn
-                    (cl:let
-                      (($cell (cons _e_0 nil)))
-                      (cl:if $last (cl:setf (cl:cdr $last) $cell) (cl:setq $head $cell))
-                      (cl:setq $last $cell))
-                    (cl:psetq $0 _plugin_0 $1 _k_0 $2 _t_0)
-                    (cl:go :loop)))))))))
-    :done
-    (cl:when (cl:null $last) (cl:return $r))
-    (cl:setf (cl:cdr $last) $r)
-    (cl:return $head)))
+(defbend ($place (:from "place" "hooks:89")) ((_plugin_0 bend-nat) (_n_0 bend-nat) (_es_0 list)) list
+  (collect-loop (_plugin_0 _n_0 _es_0)
+    (if (= _n_0 0)
+      (done (cons (make-entry _plugin_0) _es_0))
+      (let ((_k_0 (- _n_0 1)))
+        (if (null _es_0)
+          (done (cons (make-entry _plugin_0) nil))
+          (let* (
+              (_e_0 (the entry (car _es_0)))
+              (_t_0 (the list (cdr _es_0))))
+            (cl:progn (collect _e_0) (again _plugin_0 _k_0 _t_0))))))))
 
-(declaim (ftype (function (cl-cordis.base::maybe bend-nat list) (values list &optional)) $restore))
-(declaim (inline $restore))
-;; bend: restore bend/hooks/core.bend:98
-(defun $restore (_at_0 _plugin_0 _chain_0)
-  (cond
-    ((cl-cordis.base::none-p _at_0)
-     ($remove _plugin_0 _chain_0))
-    (t
-     (let* ((_n_0 (the bend-nat (cl-cordis.base::bend-some-value _at_0))))
-    ($place _plugin_0 _n_0 ($remove _plugin_0 _chain_0))))))
+(defbend ($restore :inline (:from "restore" "hooks:98")) ((_at_0 cl-cordis.base::maybe) (_plugin_0 bend-nat) (_chain_0 list)) list
+  (if (cl-cordis.base::none-p _at_0)
+    ($remove _plugin_0 _chain_0)
+    (let ((_n_0 (the bend-nat _at_0))) ($place _plugin_0 _n_0 ($remove _plugin_0 _chain_0)))))
 
-(declaim (ftype (function (entry) (values link &optional)) $to_link))
-(declaim (inline $to_link))
-;; bend: to_link bend/hooks/core.bend:119
-(defun $to_link (_e_0)
-  (let* ((_owner_0 (entry-plugin _e_0)))
-    (make-owner _owner_0)))
+(defbend ($to_link :inline (:from "to_link" "hooks:119")) ((_e_0 entry)) link
+  (let ((_owner_0 (entry-plugin _e_0))) (make-owner _owner_0)))
 
-(declaim (ftype (function (cl-cordis.base::maybe) (values link &optional)) $step_put))
-(declaim (inline $step_put))
-;; bend: step.put bend/hooks/core.bend:127
-(defun $step_put (_m_0)
-  (cl-cordis.base::$maybe_default (cond
-    ((cl-cordis.base::none-p _m_0)
-     cl-cordis.base::+none+)
-    (t
-     (let* ((_x_0 (cl-cordis.base::bend-some-value _m_0))
-        (_x_1 _x_0))
-    (cl-cordis.base::make-bend-some ($to_link _x_1))))) +default+))
+(defbend ($step_put :inline (:from "step.put" "hooks:127")) ((_m_0 cl-cordis.base::maybe)) link
+  (cl-cordis.base::$maybe_default
+    (if (cl-cordis.base::none-p _m_0)
+      cl-cordis.base::+none+
+      (let* (
+          (_x_0 _m_0)
+          (_x_1 _x_0))
+        ($to_link _x_1)))
+    +default+))
 
-(declaim (ftype (function (list bend-nat) (values link &optional)) $step))
-(declaim (inline $step))
-;; bend: step bend/hooks/core.bend:130
-(defun $step (_es_0 _n_0)
+(defbend ($step :inline (:from "step" "hooks:130")) ((_es_0 list) (_n_0 bend-nat)) link
   ($step_put (cl-cordis.base::$list_get _es_0 _n_0)))
 
-(declaim (ftype (function (token) (values bend-nat &optional)) $activation_of))
-(declaim (inline $activation_of))
-;; bend: activation_of bend/hooks/core.bend:175
-(defun $activation_of (_t_0)
-  (let* ((_a_0 (token-activation _t_0)))
-    _a_0))
+(defbend ($activation_of :inline (:from "activation_of" "hooks:175")) ((_t_0 token)) bend-nat
+  (let ((_a_0 (token-activation _t_0))) _a_0))
 
-(declaim (ftype (function (token) (values bend-nat &optional)) $call_of))
-(declaim (inline $call_of))
-;; bend: call_of bend/hooks/core.bend:180
-(defun $call_of (_t_0)
-  (let* ((_c_0 (token-call _t_0)))
-    _c_0))
+(defbend ($call_of :inline (:from "call_of" "hooks:180")) ((_t_0 token)) bend-nat
+  (let ((_c_0 (token-call _t_0))) _c_0))
 
-(declaim (ftype (function (token) (values bend-nat &optional)) $position_of))
-(declaim (inline $position_of))
-;; bend: position_of bend/hooks/core.bend:185
-(defun $position_of (_t_0)
-  (let* ((_p_0 (token-position-slot _t_0)))
-    _p_0))
+(defbend ($position_of :inline (:from "position_of" "hooks:185")) ((_t_0 token)) bend-nat
+  (let ((_p_0 (token-position-slot _t_0))) _p_0))
 
-(declaim (ftype (function (bend-nat) (values calls &optional)) $begin))
-(declaim (inline $begin))
-;; bend: begin bend/hooks/core.bend:191
-(defun $begin (_activation_0)
+(defbend ($begin :inline (:from "begin" "hooks:191")) ((_activation_0 bend-nat)) calls
   (make-calls _activation_0 0 nil))
 
-(declaim (ftype (function (calls) (values bend-nat &optional)) $s_activation))
-(declaim (inline $s_activation))
-;; bend: s_activation bend/hooks/core.bend:194
-(defun $s_activation (_s_0)
-  (let* ((_a_0 (calls-activation _s_0)))
-    _a_0))
+(defbend ($s_activation :inline (:from "s_activation" "hooks:194")) ((_s_0 calls)) bend-nat
+  (let ((_a_0 (calls-activation _s_0))) _a_0))
 
-(declaim (ftype (function (calls) (values bend-nat &optional)) $next_of))
-(declaim (inline $next_of))
-;; bend: next_of bend/hooks/core.bend:199
-(defun $next_of (_s_0)
-  (let* ((_next_0 (calls-next _s_0)))
-    _next_0))
+(defbend ($next_of :inline (:from "next_of" "hooks:199")) ((_s_0 calls)) bend-nat
+  (let ((_next_0 (calls-next _s_0))) _next_0))
 
-(declaim (ftype (function (calls) (values list &optional)) $open_of))
-(declaim (inline $open_of))
-;; bend: open_of bend/hooks/core.bend:204
-(defun $open_of (_s_0)
-  (let* ((_open_0 (calls-open-slot _s_0)))
-    _open_0))
+(defbend ($open_of :inline (:from "open_of" "hooks:204")) ((_s_0 calls)) list
+  (let ((_open_0 (calls-open-slot _s_0))) _open_0))
 
-(declaim (ftype (function (open-2) (values bend-nat &optional)) $call_at))
-(declaim (inline $call_at))
-;; bend: call_at bend/hooks/core.bend:209
-(defun $call_at (_o_0)
-  (let* ((_c_0 (bend-open-call _o_0)))
-    _c_0))
+(defbend ($call_at :inline (:from "call_at" "hooks:209")) ((_o_0 open-2)) bend-nat
+  (let ((_c_0 (bend-open-call _o_0))) _c_0))
 
-(declaim (ftype (function (open-2) (values list &optional)) $snapshot_of))
-(declaim (inline $snapshot_of))
-;; bend: snapshot_of bend/hooks/core.bend:214
-(defun $snapshot_of (_o_0)
-  (let* ((_snapshot_0 (bend-open-snapshot _o_0)))
-    _snapshot_0))
+(defbend ($snapshot_of :inline (:from "snapshot_of" "hooks:214")) ((_o_0 open-2)) list
+  (let ((_snapshot_0 (bend-open-snapshot _o_0))) _snapshot_0))
 
-(declaim (ftype (function (list) (values list &optional)) $open_ids))
-;; bend: open_ids bend/hooks/core.bend:220
-(defun $open_ids ($0)
-  (declare (type list $0))
-  (cl:prog (($head nil) ($last nil) ($r nil))
-    (declare (type list $head $r) (type (or null cons) $last))
-    :loop
-    (let* ((_os_0 $0))
-      (cond
-        ((null _os_0) (cl:progn (cl:setq $r nil) (cl:go :done)))
-        (t
-          (let* ((_o_0 (the open-2 (car _os_0))) (_t_0 (the list (cdr _os_0))))
-            (cl:progn
-              (cl:let
-                (($cell (cons ($call_at _o_0) nil)))
-                (cl:if $last (cl:setf (cl:cdr $last) $cell) (cl:setq $head $cell))
-                (cl:setq $last $cell))
-              (cl:psetq $0 _t_0)
-              (cl:go :loop))))))
-    :done
-    (cl:when (cl:null $last) (cl:return $r))
-    (cl:setf (cl:cdr $last) $r)
-    (cl:return $head)))
+(defbend ($open_ids (:from "open_ids" "hooks:220")) ((_os_0 list)) list
+  (collect-loop (_os_0)
+    (if (null _os_0)
+      (done nil)
+      (let* (
+          (_o_0 (the open-2 (car _os_0)))
+          (_t_0 (the list (cdr _os_0))))
+        (cl:progn (collect ($call_at _o_0)) (again _t_0))))))
 
-(declaim (ftype (function (list calls) (values opened &optional)) $open_call))
-(declaim (inline $open_call))
-;; bend: open_call bend/hooks/core.bend:228
-(defun $open_call (_snap_0 _s_0)
-  (let* ((_a_0 (calls-activation _s_0))
-        (_next_0 (calls-next _s_0))
-        (_open_0 (calls-open-slot _s_0)))
+(defbend ($open_call :inline (:from "open_call" "hooks:228")) ((_snap_0 list) (_s_0 calls)) opened
+  (let* (
+      (_a_0 (calls-activation _s_0))
+      (_next_0 (calls-next _s_0))
+      (_open_0 (calls-open-slot _s_0)))
     (make-opened _next_0 (make-calls _a_0 (nat-chk (+ _next_0 1)) (cons (make-bend-open _next_0 _snap_0) _open_0)))))
 
-(declaim (ftype (function (list calls) (values bend-nat bend-nat bend-nat list &optional)) $open_call$mvr1))
-(declaim (inline $open_call$mvr1))
-;; bend: open_call bend/hooks/core.bend:228, record result in values
-(defun $open_call$mvr1 (_snap_0 _s_0)
-  (let* ((_a_0 (calls-activation _s_0))
-        (_next_0 (calls-next _s_0))
-        (_open_0 (calls-open-slot _s_0)))
+(defbend ($open_call$mvr1 :inline (:from "open_call" "hooks:228") (:twin $open_call "record result in values")) ((_snap_0 list) (_s_0 calls)) (values bend-nat bend-nat bend-nat list)
+  (let* (
+      (_a_0 (calls-activation _s_0))
+      (_next_0 (calls-next _s_0))
+      (_open_0 (calls-open-slot _s_0)))
     (values _next_0 _a_0 (nat-chk (+ _next_0 1)) (cons (make-bend-open _next_0 _snap_0) _open_0))))
 
-(declaim (ftype (function (boolean open-2 list) (values list &optional)) $drop_open_put))
-(declaim (inline $drop_open_put))
-;; bend: drop_open.put bend/hooks/core.bend:233
-(defun $drop_open_put (_hit_0 _o_0 _kept_0)
-  (cond
-    (_hit_0
-     _kept_0)
-    (t
-     (cons _o_0 _kept_0))))
+(defbend ($drop_open_put :inline (:from "drop_open.put" "hooks:233")) ((_hit_0 boolean) (_o_0 open-2) (_kept_0 list)) list
+  (if _hit_0 _kept_0 (cons _o_0 _kept_0)))
 
-(declaim (ftype (function (bend-nat list) (values list &optional)) $drop_open))
-;; bend: drop_open bend/hooks/core.bend:240
-(defun $drop_open ($0 $1)
-  (declare (type bend-nat $0) (type list $1))
-  (cl:prog (($k nil) ($r nil))
-    :loop
-    (let* ((_call_0 $0) (_os_0 $1))
-      (cond
-        ((null _os_0) (cl:progn (cl:setq $r nil) (cl:go :unwind)))
-        (t
-          (let* ((_o_0 (the open-2 (car _os_0))) (_t_0 (the list (cdr _os_0))))
-            (cl:progn (cl:push _call_0 $k) (cl:push _o_0 $k) (cl:psetq $0 _call_0 $1 _t_0) (cl:go :loop))))))
-    :unwind
-    (cl:when (cl:null $k) (cl:return $r))
-    (let* ((_o_0 (the open-2 (cl:pop $k))) (_call_0 (the bend-nat (cl:pop $k))))
-      (cl:setq
-        $r
-        (cl:let
-          (($r (the list $r)))
-          ($drop_open_put (cl-cordis.base::$nat_is_eq _call_0 ($call_at _o_0)) _o_0 $r))))
-    (cl:go :unwind)))
+(defbend ($drop_open (:from "drop_open" "hooks:240")) (($0 bend-nat) ($1 list)) list
+  (frame-loop ($0 $1) $r
+    (let* (
+        (_call_0 $0)
+        (_os_0 $1))
+      (if (null _os_0)
+        (yield nil)
+        (let* (
+            (_o_0 (the open-2 (car _os_0)))
+            (_t_0 (the list (cdr _os_0))))
+          (cl:progn (save (_call_0 _o_0)) (again _call_0 _t_0)))))
+    (resume ((_call_0 bend-nat) (_o_0 open-2))
+      (yield (cl:let (($r (the list $r))) ($drop_open_put (cl-cordis.base::$nat_is_eq _call_0 ($call_at _o_0)) _o_0 $r))))))
 
-(declaim (ftype (function (bend-nat calls) (values calls &optional)) $end_call_take))
-(declaim (inline $end_call_take))
-;; bend: end_call.take bend/hooks/core.bend:247
-(defun $end_call_take (_call_0 _s_0)
-  (let* ((_a_0 (calls-activation _s_0))
-        (_next_0 (calls-next _s_0))
-        (_open_0 (calls-open-slot _s_0)))
+(defbend ($end_call_take :inline (:from "end_call.take" "hooks:247")) ((_call_0 bend-nat) (_s_0 calls)) calls
+  (let* (
+      (_a_0 (calls-activation _s_0))
+      (_next_0 (calls-next _s_0))
+      (_open_0 (calls-open-slot _s_0)))
     (make-calls _a_0 _next_0 ($drop_open _call_0 _open_0))))
 
-(declaim (ftype (function (boolean bend-nat calls) (values calls &optional)) $end_call_put))
-(declaim (inline $end_call_put))
-;; bend: end_call.put bend/hooks/core.bend:252
-(defun $end_call_put (_is_open_0 _call_0 _s_0)
-  (cond
-    (_is_open_0
-     ($end_call_take _call_0 _s_0))
-    (t
-     _s_0)))
+(defbend ($end_call_put :inline (:from "end_call.put" "hooks:252")) ((_is_open_0 boolean) (_call_0 bend-nat) (_s_0 calls)) calls
+  (if _is_open_0 ($end_call_take _call_0 _s_0) _s_0))
 
-(declaim (ftype (function (bend-nat calls) (values calls &optional)) $end_call))
-(declaim (inline $end_call))
-;; bend: end_call bend/hooks/core.bend:264
-(defun $end_call (_call_0 _s_0)
+(defbend ($end_call :inline (:from "end_call" "hooks:264")) ((_call_0 bend-nat) (_s_0 calls)) calls
   ($end_call_put (cl-cordis.core.keys::$mem _call_0 ($open_ids ($open_of _s_0))) _call_0 _s_0))
 
-(declaim (ftype (function (boolean) (values outcome &optional)) $gone_put))
-(declaim (inline $gone_put))
-;; bend: gone.put bend/hooks/core.bend:267
-(defun $gone_put (_has_ended_0)
-  (cond
-    (_has_ended_0
-     +ended+)
-    (t
-     +unissued+)))
+(defbend ($gone_put :inline (:from "gone.put" "hooks:267")) ((_has_ended_0 boolean)) outcome
+  (if _has_ended_0 +ended+ +unissued+))
 
-(declaim (ftype (function (token calls) (values outcome &optional)) $gone))
-(declaim (inline $gone))
-;; bend: gone bend/hooks/core.bend:277
-(defun $gone (_t_0 _s_0)
-  (let* ((_x_0 ($call_of _t_0))
-        (_x_1 ($next_of _s_0)))
+(defbend ($gone :inline (:from "gone" "hooks:277")) ((_t_0 token) (_s_0 calls)) outcome
+  (let* (
+      (_x_0 ($call_of _t_0))
+      (_x_1 ($next_of _s_0)))
     ($gone_put (< _x_0 _x_1))))
 
-(declaim (ftype (function (boolean list token outcome) (values outcome &optional)) $resume_at))
-(declaim (inline $resume_at))
-;; bend: resume.at bend/hooks/core.bend:280
-(defun $resume_at (_hit_0 _snap_0 _t_0 _r_0)
-  (cond
-    (_hit_0
-     (make-resolved ($step_put (cl-cordis.base::$list_get _snap_0 ($position_of _t_0)))))
-    (t
-     _r_0)))
+(defbend ($resume_at :inline (:from "resume.at" "hooks:280")) ((_hit_0 boolean) (_snap_0 list) (_t_0 token) (_r_0 outcome)) outcome
+  (if _hit_0 (make-resolved ($step_put (cl-cordis.base::$list_get _snap_0 ($position_of _t_0)))) _r_0))
 
-(declaim (ftype (function (bend-nat token list outcome) (values outcome &optional)) $resume))
-;; bend: resume bend/hooks/core.bend:289
-(defun $resume ($0 $1 $2 $3)
-  (declare (type bend-nat $0) (type token $1) (type list $2) (type outcome $3))
-  (cl:prog ()
-   :loop
-    (let* ((_call_0 $0)
-          (_t_0 $1)
-          (_os_0 $2)
-          (_r_0 $3))
-        (cond
-    ((null _os_0)
-     (cl:return _r_0))
-    (t
-     (let* ((_o_0 (the open-2 (car _os_0)))
-        (_rest_0 (the list (cdr _os_0)))
-        (_hit_0 (cl-cordis.base::$nat_is_eq _call_0 ($call_at _o_0))))
-    (cond
-    (_hit_0
-     (let* ((_es_0 ($snapshot_of _o_0)))
-    (cl:return (make-resolved ($step_put (cl-cordis.base::$list_get _es_0 ($position_of _t_0)))))))
-    (t
-     (cl:progn (cl:psetq $0 _call_0 $1 _t_0 $2 _rest_0 $3 _r_0) (cl:go :loop))))))))))
+(defbend ($resume (:from "resume" "hooks:289")) ((_call_0 bend-nat) (_t_0 token) (_os_0 list) (_r_0 outcome)) outcome
+  (tail-loop (_call_0 _t_0 _os_0 _r_0)
+    (if (null _os_0)
+      (done _r_0)
+      (let* (
+          (_o_0 (the open-2 (car _os_0)))
+          (_rest_0 (the list (cdr _os_0)))
+          (_hit_0 (cl-cordis.base::$nat_is_eq _call_0 ($call_at _o_0))))
+        (if _hit_0
+          (let ((_es_0 ($snapshot_of _o_0))) (done (make-resolved ($step_put (cl-cordis.base::$list_get _es_0 ($position_of _t_0))))))
+          (again _call_0 _t_0 _rest_0 _r_0))))))
 
-(declaim (ftype (function (token calls) (values outcome &optional)) $resolve_call))
-(declaim (inline $resolve_call))
-;; bend: resolve.call bend/hooks/core.bend:296
-(defun $resolve_call (_t_0 _s_0)
+(defbend ($resolve_call :inline (:from "resolve.call" "hooks:296")) ((_t_0 token) (_s_0 calls)) outcome
   ($resume ($call_of _t_0) _t_0 ($open_of _s_0) ($gone _t_0 _s_0)))
 
-(declaim (ftype (function (boolean token calls) (values outcome &optional)) $resolve_activation))
-(declaim (inline $resolve_activation))
-;; bend: resolve.activation bend/hooks/core.bend:299
-(defun $resolve_activation (_same_0 _t_0 _s_0)
-  (cond
-    (_same_0
-     ($resolve_call _t_0 _s_0))
-    (t
-     +stale+)))
+(defbend ($resolve_activation :inline (:from "resolve.activation" "hooks:299")) ((_same_0 boolean) (_t_0 token) (_s_0 calls)) outcome
+  (if _same_0 ($resolve_call _t_0 _s_0) +stale+))
 
-(declaim (ftype (function (token calls) (values outcome &optional)) $resolve))
-(declaim (inline $resolve))
-;; bend: resolve bend/hooks/core.bend:309
-(defun $resolve (_t_0 _s_0)
+(defbend ($resolve :inline (:from "resolve" "hooks:309")) ((_t_0 token) (_s_0 calls)) outcome
   ($resolve_activation (cl-cordis.base::$nat_is_eq ($activation_of _t_0) ($s_activation _s_0)) _t_0 _s_0))
 
-(declaim (ftype (function (issued) (values token &optional)) $token_of))
-(declaim (inline $token_of))
-;; bend: token_of bend/hooks/core.bend:317
-(defun $token_of (_r_0)
-  (let* ((_token_0 (the token (issued-token _r_0))))
-    _token_0))
+(defbend ($token_of :inline (:from "token_of" "hooks:317")) ((_r_0 issued)) token
+  (let ((_token_0 (the token (issued-token _r_0)))) _token_0))
 
-(declaim (ftype (function (issued) (values calls &optional)) $state_of))
-(declaim (inline $state_of))
-;; bend: state_of bend/hooks/core.bend:322
-(defun $state_of (_r_0)
-  (let* ((_state_0 (the calls (issued-state _r_0))))
-    _state_0))
+(defbend ($state_of :inline (:from "state_of" "hooks:322")) ((_r_0 issued)) calls
+  (let ((_state_0 (the calls (issued-state _r_0)))) _state_0))
 
-(declaim (ftype (function (bend-nat bend-nat opened) (values issued &optional)) $issue_with))
-(declaim (inline $issue_with))
-;; bend: issue.with bend/hooks/core.bend:327
-(defun $issue_with (_position_0 _activation_0 _r_0)
-  (let* ((_call_0 (opened-call _r_0))
-        (_state_0 (the calls (opened-state _r_0))))
+(defbend ($issue_with :inline (:from "issue.with" "hooks:327")) ((_position_0 bend-nat) (_activation_0 bend-nat) (_r_0 opened)) issued
+  (let* (
+      (_call_0 (opened-call _r_0))
+      (_state_0 (the calls (opened-state _r_0))))
     (make-issued (make-token _activation_0 _call_0 (nat-chk (+ _position_0 1))) _state_0)))
 
-(declaim (ftype (function (bend-nat bend-nat bend-nat bend-nat bend-nat list) (values issued &optional)) $issue_with$s2r1))
-(declaim (inline $issue_with$s2r1))
-;; bend: issue.with bend/hooks/core.bend:327, record parameters split
-(defun $issue_with$s2r1 (_position_0 _activation_0 _r_call_0 _r_state_activation_0 _r_state_next_0 _r_state_open_0)
-  (let* ((_state_0 (make-calls _r_state_activation_0 _r_state_next_0 _r_state_open_0)))
-    (make-issued (make-token _activation_0 _r_call_0 (nat-chk (+ _position_0 1))) _state_0)))
+(defbend ($issue_with$s2r1 :inline (:from "issue.with" "hooks:327") (:twin $issue_with "record parameters split")) ((_position_0 bend-nat) (_activation_0 bend-nat) (_r_call_0 bend-nat) (_r_state_activation_0 bend-nat) (_r_state_next_0 bend-nat) (_r_state_open_0 list)) issued
+  (let ((_state_0 (make-calls _r_state_activation_0 _r_state_next_0 _r_state_open_0))) (make-issued (make-token _activation_0 _r_call_0 (nat-chk (+ _position_0 1))) _state_0)))
 
-(declaim (ftype (function (bend-nat list calls) (values issued &optional)) $issue))
-(declaim (inline $issue))
-;; bend: issue bend/hooks/core.bend:334
-(defun $issue (_position_0 _snap_0 _s_0)
-  (let* ((_v_0 ($s_activation _s_0)))
-    (multiple-value-bind (_t_0 _t_1 _t_2 _t_3) ($open_call$mvr1 _snap_0 _s_0) ($issue_with$s2r1 _position_0 _v_0 _t_0 _t_1 _t_2 _t_3))))
+(defbend ($issue :inline (:from "issue" "hooks:334")) ((_position_0 bend-nat) (_snap_0 list) (_s_0 calls)) issued
+  (let ((_v_0 ($s_activation _s_0)))
+    (multiple-value-bind (
+        _t_0
+        _t_1
+        _t_2
+        _t_3)
+      ($open_call$mvr1 _snap_0 _s_0)
+      ($issue_with$s2r1 _position_0 _v_0 _t_0 _t_1 _t_2 _t_3))))
 
-(declaim (ftype (function (boolean token calls) (values calls &optional)) $finish_put))
-(declaim (inline $finish_put))
-;; bend: finish.put bend/hooks/core.bend:337
-(defun $finish_put (_same_0 _t_0 _s_0)
-  (cond
-    (_same_0
-     ($end_call ($call_of _t_0) _s_0))
-    (t
-     _s_0)))
+(defbend ($finish_put :inline (:from "finish.put" "hooks:337")) ((_same_0 boolean) (_t_0 token) (_s_0 calls)) calls
+  (if _same_0 ($end_call ($call_of _t_0) _s_0) _s_0))
 
-(declaim (ftype (function (token calls) (values calls &optional)) $finish))
-(declaim (inline $finish))
-;; bend: finish bend/hooks/core.bend:346
-(defun $finish (_t_0 _s_0)
+(defbend ($finish :inline (:from "finish" "hooks:346")) ((_t_0 token) (_s_0 calls)) calls
   ($finish_put (cl-cordis.base::$nat_is_eq ($activation_of _t_0) ($s_activation _s_0)) _t_0 _s_0))
 
 ; ---- Public Exports ----
-(declaim (ftype (function (bend-nat list) (values boolean &optional)) contains))
-;; bend: contains bend/hooks/core.bend:11, public entry
-(defun contains (a0 a1)
+(defbend (contains :entry (:from "contains" "hooks:11")) ((a0 bend-nat) (a1 list)) boolean
   ($contains (nat-in a0) a1))
 
-(declaim (ftype (function (boolean bend-nat list) (values cl-cordis.base::maybe &optional)) add-put))
-;; bend: add.put bend/hooks/core.bend:18, public entry
-(defun add-put (a0 a1 a2)
+(defbend (add-put :entry (:from "add.put" "hooks:18")) ((a0 boolean) (a1 bend-nat) (a2 list)) cl-cordis.base::maybe
   ($add_put a0 (nat-in a1) a2))
 
-(declaim (ftype (function (bend-nat list) (values cl-cordis.base::maybe &optional)) add))
-;; bend: add bend/hooks/core.bend:25, public entry
-(defun add (a0 a1)
+(defbend (add :entry (:from "add" "hooks:25")) ((a0 bend-nat) (a1 list)) cl-cordis.base::maybe
   ($add (nat-in a0) a1))
 
-(declaim (ftype (function (boolean bend-nat list) (values list &optional)) remove-put))
-;; bend: remove.put bend/hooks/core.bend:29, public entry
-(defun remove-put (a0 a1 a2)
+(defbend (remove-put :entry (:from "remove.put" "hooks:29")) ((a0 boolean) (a1 bend-nat) (a2 list)) list
   ($remove_put a0 (nat-in a1) a2))
 
-(declaim (ftype (function (bend-nat list) (values list &optional)) bend-remove))
-;; bend: remove bend/hooks/core.bend:36, public entry
-(defun bend-remove (a0 a1)
+(defbend (bend-remove :entry (:from "remove" "hooks:36")) ((a0 bend-nat) (a1 list)) list
   ($remove (nat-in a0) a1))
 
-(declaim (ftype (function (cl-cordis.base::maybe list) (values list &optional)) rejoin-keep))
-;; bend: rejoin.keep bend/hooks/core.bend:52, public entry
-(defun rejoin-keep (a0 a1)
+(defbend (rejoin-keep :entry (:from "rejoin.keep" "hooks:52")) ((a0 cl-cordis.base::maybe) (a1 list)) list
   ($rejoin_keep a0 a1))
 
-(declaim (ftype (function (boolean bend-nat list) (values list &optional)) rejoin))
-;; bend: rejoin bend/hooks/core.bend:59, public entry
-(defun rejoin (a0 a1 a2)
+(defbend (rejoin :entry (:from "rejoin" "hooks:59")) ((a0 boolean) (a1 bend-nat) (a2 list)) list
   ($rejoin a0 (nat-in a1) a2))
 
-(declaim (ftype (function (cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) index-next))
-;; bend: index.next bend/hooks/core.bend:66, public entry
-(defun index-next (a0)
+(defbend (index-next :entry (:from "index.next" "hooks:66")) ((a0 cl-cordis.base::maybe)) cl-cordis.base::maybe
   ($index_next a0))
 
-(declaim (ftype (function (boolean cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) index-put))
-;; bend: index.put bend/hooks/core.bend:73, public entry
-(defun index-put (a0 a1)
+(defbend (index-put :entry (:from "index.put" "hooks:73")) ((a0 boolean) (a1 cl-cordis.base::maybe)) cl-cordis.base::maybe
   ($index_put a0 a1))
 
-(declaim (ftype (function (bend-nat list) (values cl-cordis.base::maybe &optional)) index))
-;; bend: index bend/hooks/core.bend:81, public entry
-(defun index (a0 a1)
+(defbend (index :entry (:from "index" "hooks:81")) ((a0 bend-nat) (a1 list)) cl-cordis.base::maybe
   ($index (nat-in a0) a1))
 
-(declaim (ftype (function (bend-nat bend-nat list) (values list &optional)) place))
-;; bend: place bend/hooks/core.bend:89, public entry
-(defun place (a0 a1 a2)
+(defbend (place :entry (:from "place" "hooks:89")) ((a0 bend-nat) (a1 bend-nat) (a2 list)) list
   ($place (nat-in a0) (nat-in a1) a2))
 
-(declaim (ftype (function (cl-cordis.base::maybe bend-nat list) (values list &optional)) restore))
-;; bend: restore bend/hooks/core.bend:98, public entry
-(defun restore (a0 a1 a2)
+(defbend (restore :entry (:from "restore" "hooks:98")) ((a0 cl-cordis.base::maybe) (a1 bend-nat) (a2 list)) list
   ($restore a0 (nat-in a1) a2))
 
-(declaim (ftype (function (entry) (values link &optional)) to-link))
-;; bend: to_link bend/hooks/core.bend:119, public entry
-(defun to-link (a0)
+(defbend (to-link :entry (:from "to_link" "hooks:119")) ((a0 entry)) link
   ($to_link a0))
 
-(declaim (ftype (function (entry) (values link &optional)) to_link))
-;; bend: to_link bend/hooks/core.bend:119, public entry
-(defun to_link (a0)
+(defbend (to_link :entry (:from "to_link" "hooks:119")) ((a0 entry)) link
   (to-link a0))
 
-(declaim (ftype (function (cl-cordis.base::maybe) (values link &optional)) step-put))
-;; bend: step.put bend/hooks/core.bend:127, public entry
-(defun step-put (a0)
+(defbend (step-put :entry (:from "step.put" "hooks:127")) ((a0 cl-cordis.base::maybe)) link
   ($step_put a0))
 
-(declaim (ftype (function (list bend-nat) (values link &optional)) bend-step))
-;; bend: step bend/hooks/core.bend:130, public entry
-(defun bend-step (a0 a1)
+(defbend (bend-step :entry (:from "step" "hooks:130")) ((a0 list) (a1 bend-nat)) link
   ($step a0 (nat-in a1)))
 
-(declaim (ftype (function (token) (values bend-nat &optional)) activation-of))
-;; bend: activation_of bend/hooks/core.bend:175, public entry
-(defun activation-of (a0)
+(defbend (activation-of :entry (:from "activation_of" "hooks:175")) ((a0 token)) bend-nat
   ($activation_of a0))
 
-(declaim (ftype (function (token) (values bend-nat &optional)) activation_of))
-;; bend: activation_of bend/hooks/core.bend:175, public entry
-(defun activation_of (a0)
+(defbend (activation_of :entry (:from "activation_of" "hooks:175")) ((a0 token)) bend-nat
   (activation-of a0))
 
-(declaim (ftype (function (token) (values bend-nat &optional)) call-of))
-;; bend: call_of bend/hooks/core.bend:180, public entry
-(defun call-of (a0)
+(defbend (call-of :entry (:from "call_of" "hooks:180")) ((a0 token)) bend-nat
   ($call_of a0))
 
-(declaim (ftype (function (token) (values bend-nat &optional)) call_of))
-;; bend: call_of bend/hooks/core.bend:180, public entry
-(defun call_of (a0)
+(defbend (call_of :entry (:from "call_of" "hooks:180")) ((a0 token)) bend-nat
   (call-of a0))
 
-(declaim (ftype (function (token) (values bend-nat &optional)) position-of))
-;; bend: position_of bend/hooks/core.bend:185, public entry
-(defun position-of (a0)
+(defbend (position-of :entry (:from "position_of" "hooks:185")) ((a0 token)) bend-nat
   ($position_of a0))
 
-(declaim (ftype (function (token) (values bend-nat &optional)) position_of))
-;; bend: position_of bend/hooks/core.bend:185, public entry
-(defun position_of (a0)
+(defbend (position_of :entry (:from "position_of" "hooks:185")) ((a0 token)) bend-nat
   (position-of a0))
 
-(declaim (ftype (function (bend-nat) (values calls &optional)) begin))
-;; bend: begin bend/hooks/core.bend:191, public entry
-(defun begin (a0)
+(defbend (begin :entry (:from "begin" "hooks:191")) ((a0 bend-nat)) calls
   ($begin (nat-in a0)))
 
-(declaim (ftype (function (calls) (values bend-nat &optional)) s-activation))
-;; bend: s_activation bend/hooks/core.bend:194, public entry
-(defun s-activation (a0)
+(defbend (s-activation :entry (:from "s_activation" "hooks:194")) ((a0 calls)) bend-nat
   ($s_activation a0))
 
-(declaim (ftype (function (calls) (values bend-nat &optional)) s_activation))
-;; bend: s_activation bend/hooks/core.bend:194, public entry
-(defun s_activation (a0)
+(defbend (s_activation :entry (:from "s_activation" "hooks:194")) ((a0 calls)) bend-nat
   (s-activation a0))
 
-(declaim (ftype (function (calls) (values bend-nat &optional)) next-of))
-;; bend: next_of bend/hooks/core.bend:199, public entry
-(defun next-of (a0)
+(defbend (next-of :entry (:from "next_of" "hooks:199")) ((a0 calls)) bend-nat
   ($next_of a0))
 
-(declaim (ftype (function (calls) (values bend-nat &optional)) next_of))
-;; bend: next_of bend/hooks/core.bend:199, public entry
-(defun next_of (a0)
+(defbend (next_of :entry (:from "next_of" "hooks:199")) ((a0 calls)) bend-nat
   (next-of a0))
 
-(declaim (ftype (function (calls) (values list &optional)) open-of))
-;; bend: open_of bend/hooks/core.bend:204, public entry
-(defun open-of (a0)
+(defbend (open-of :entry (:from "open_of" "hooks:204")) ((a0 calls)) list
   ($open_of a0))
 
-(declaim (ftype (function (calls) (values list &optional)) open_of))
-;; bend: open_of bend/hooks/core.bend:204, public entry
-(defun open_of (a0)
+(defbend (open_of :entry (:from "open_of" "hooks:204")) ((a0 calls)) list
   (open-of a0))
 
-(declaim (ftype (function (open-2) (values bend-nat &optional)) call-at))
-;; bend: call_at bend/hooks/core.bend:209, public entry
-(defun call-at (a0)
+(defbend (call-at :entry (:from "call_at" "hooks:209")) ((a0 open-2)) bend-nat
   ($call_at a0))
 
-(declaim (ftype (function (open-2) (values bend-nat &optional)) call_at))
-;; bend: call_at bend/hooks/core.bend:209, public entry
-(defun call_at (a0)
+(defbend (call_at :entry (:from "call_at" "hooks:209")) ((a0 open-2)) bend-nat
   (call-at a0))
 
-(declaim (ftype (function (open-2) (values list &optional)) snapshot-of))
-;; bend: snapshot_of bend/hooks/core.bend:214, public entry
-(defun snapshot-of (a0)
+(defbend (snapshot-of :entry (:from "snapshot_of" "hooks:214")) ((a0 open-2)) list
   ($snapshot_of a0))
 
-(declaim (ftype (function (open-2) (values list &optional)) snapshot_of))
-;; bend: snapshot_of bend/hooks/core.bend:214, public entry
-(defun snapshot_of (a0)
+(defbend (snapshot_of :entry (:from "snapshot_of" "hooks:214")) ((a0 open-2)) list
   (snapshot-of a0))
 
-(declaim (ftype (function (list) (values list &optional)) open-ids))
-;; bend: open_ids bend/hooks/core.bend:220, public entry
-(defun open-ids (a0)
+(defbend (open-ids :entry (:from "open_ids" "hooks:220")) ((a0 list)) list
   ($open_ids a0))
 
-(declaim (ftype (function (list) (values list &optional)) open_ids))
-;; bend: open_ids bend/hooks/core.bend:220, public entry
-(defun open_ids (a0)
+(defbend (open_ids :entry (:from "open_ids" "hooks:220")) ((a0 list)) list
   (open-ids a0))
 
-(declaim (ftype (function (list calls) (values opened &optional)) open-call))
-;; bend: open_call bend/hooks/core.bend:228, public entry
-(defun open-call (a0 a1)
+(defbend (open-call :entry (:from "open_call" "hooks:228")) ((a0 list) (a1 calls)) opened
   ($open_call a0 a1))
 
-(declaim (ftype (function (list calls) (values opened &optional)) open_call))
-;; bend: open_call bend/hooks/core.bend:228, public entry
-(defun open_call (a0 a1)
+(defbend (open_call :entry (:from "open_call" "hooks:228")) ((a0 list) (a1 calls)) opened
   (open-call a0 a1))
 
-(declaim (ftype (function (boolean open-2 list) (values list &optional)) drop-open-put))
-;; bend: drop_open.put bend/hooks/core.bend:233, public entry
-(defun drop-open-put (a0 a1 a2)
+(defbend (drop-open-put :entry (:from "drop_open.put" "hooks:233")) ((a0 boolean) (a1 open-2) (a2 list)) list
   ($drop_open_put a0 a1 a2))
 
-(declaim (ftype (function (boolean open-2 list) (values list &optional)) drop_open-put))
-;; bend: drop_open.put bend/hooks/core.bend:233, public entry
-(defun drop_open-put (a0 a1 a2)
+(defbend (drop_open-put :entry (:from "drop_open.put" "hooks:233")) ((a0 boolean) (a1 open-2) (a2 list)) list
   (drop-open-put a0 a1 a2))
 
-(declaim (ftype (function (bend-nat list) (values list &optional)) drop-open))
-;; bend: drop_open bend/hooks/core.bend:240, public entry
-(defun drop-open (a0 a1)
+(defbend (drop-open :entry (:from "drop_open" "hooks:240")) ((a0 bend-nat) (a1 list)) list
   ($drop_open (nat-in a0) a1))
 
-(declaim (ftype (function (bend-nat list) (values list &optional)) drop_open))
-;; bend: drop_open bend/hooks/core.bend:240, public entry
-(defun drop_open (a0 a1)
+(defbend (drop_open :entry (:from "drop_open" "hooks:240")) ((a0 bend-nat) (a1 list)) list
   (drop-open a0 a1))
 
-(declaim (ftype (function (bend-nat calls) (values calls &optional)) end-call-take))
-;; bend: end_call.take bend/hooks/core.bend:247, public entry
-(defun end-call-take (a0 a1)
+(defbend (end-call-take :entry (:from "end_call.take" "hooks:247")) ((a0 bend-nat) (a1 calls)) calls
   ($end_call_take (nat-in a0) a1))
 
-(declaim (ftype (function (bend-nat calls) (values calls &optional)) end_call-take))
-;; bend: end_call.take bend/hooks/core.bend:247, public entry
-(defun end_call-take (a0 a1)
+(defbend (end_call-take :entry (:from "end_call.take" "hooks:247")) ((a0 bend-nat) (a1 calls)) calls
   (end-call-take a0 a1))
 
-(declaim (ftype (function (boolean bend-nat calls) (values calls &optional)) end-call-put))
-;; bend: end_call.put bend/hooks/core.bend:252, public entry
-(defun end-call-put (a0 a1 a2)
+(defbend (end-call-put :entry (:from "end_call.put" "hooks:252")) ((a0 boolean) (a1 bend-nat) (a2 calls)) calls
   ($end_call_put a0 (nat-in a1) a2))
 
-(declaim (ftype (function (boolean bend-nat calls) (values calls &optional)) end_call-put))
-;; bend: end_call.put bend/hooks/core.bend:252, public entry
-(defun end_call-put (a0 a1 a2)
+(defbend (end_call-put :entry (:from "end_call.put" "hooks:252")) ((a0 boolean) (a1 bend-nat) (a2 calls)) calls
   (end-call-put a0 a1 a2))
 
-(declaim (ftype (function (bend-nat calls) (values calls &optional)) end-call))
-;; bend: end_call bend/hooks/core.bend:264, public entry
-(defun end-call (a0 a1)
+(defbend (end-call :entry (:from "end_call" "hooks:264")) ((a0 bend-nat) (a1 calls)) calls
   ($end_call (nat-in a0) a1))
 
-(declaim (ftype (function (bend-nat calls) (values calls &optional)) end_call))
-;; bend: end_call bend/hooks/core.bend:264, public entry
-(defun end_call (a0 a1)
+(defbend (end_call :entry (:from "end_call" "hooks:264")) ((a0 bend-nat) (a1 calls)) calls
   (end-call a0 a1))
 
-(declaim (ftype (function (boolean) (values outcome &optional)) gone-put))
-;; bend: gone.put bend/hooks/core.bend:267, public entry
-(defun gone-put (a0)
+(defbend (gone-put :entry (:from "gone.put" "hooks:267")) ((a0 boolean)) outcome
   ($gone_put a0))
 
-(declaim (ftype (function (token calls) (values outcome &optional)) gone))
-;; bend: gone bend/hooks/core.bend:277, public entry
-(defun gone (a0 a1)
+(defbend (gone :entry (:from "gone" "hooks:277")) ((a0 token) (a1 calls)) outcome
   ($gone a0 a1))
 
-(declaim (ftype (function (boolean list token outcome) (values outcome &optional)) resume-at))
-;; bend: resume.at bend/hooks/core.bend:280, public entry
-(defun resume-at (a0 a1 a2 a3)
+(defbend (resume-at :entry (:from "resume.at" "hooks:280")) ((a0 boolean) (a1 list) (a2 token) (a3 outcome)) outcome
   ($resume_at a0 a1 a2 a3))
 
-(declaim (ftype (function (bend-nat token list outcome) (values outcome &optional)) resume))
-;; bend: resume bend/hooks/core.bend:289, public entry
-(defun resume (a0 a1 a2 a3)
+(defbend (resume :entry (:from "resume" "hooks:289")) ((a0 bend-nat) (a1 token) (a2 list) (a3 outcome)) outcome
   ($resume (nat-in a0) a1 a2 a3))
 
-(declaim (ftype (function (token calls) (values outcome &optional)) resolve-call))
-;; bend: resolve.call bend/hooks/core.bend:296, public entry
-(defun resolve-call (a0 a1)
+(defbend (resolve-call :entry (:from "resolve.call" "hooks:296")) ((a0 token) (a1 calls)) outcome
   ($resolve_call a0 a1))
 
-(declaim (ftype (function (boolean token calls) (values outcome &optional)) resolve-activation))
-;; bend: resolve.activation bend/hooks/core.bend:299, public entry
-(defun resolve-activation (a0 a1 a2)
+(defbend (resolve-activation :entry (:from "resolve.activation" "hooks:299")) ((a0 boolean) (a1 token) (a2 calls)) outcome
   ($resolve_activation a0 a1 a2))
 
-(declaim (ftype (function (token calls) (values outcome &optional)) resolve))
-;; bend: resolve bend/hooks/core.bend:309, public entry
-(defun resolve (a0 a1)
+(defbend (resolve :entry (:from "resolve" "hooks:309")) ((a0 token) (a1 calls)) outcome
   ($resolve a0 a1))
 
-(declaim (ftype (function (issued) (values token &optional)) token-of))
-;; bend: token_of bend/hooks/core.bend:317, public entry
-(defun token-of (a0)
+(defbend (token-of :entry (:from "token_of" "hooks:317")) ((a0 issued)) token
   ($token_of a0))
 
-(declaim (ftype (function (issued) (values token &optional)) token_of))
-;; bend: token_of bend/hooks/core.bend:317, public entry
-(defun token_of (a0)
+(defbend (token_of :entry (:from "token_of" "hooks:317")) ((a0 issued)) token
   (token-of a0))
 
-(declaim (ftype (function (issued) (values calls &optional)) state-of))
-;; bend: state_of bend/hooks/core.bend:322, public entry
-(defun state-of (a0)
+(defbend (state-of :entry (:from "state_of" "hooks:322")) ((a0 issued)) calls
   ($state_of a0))
 
-(declaim (ftype (function (issued) (values calls &optional)) state_of))
-;; bend: state_of bend/hooks/core.bend:322, public entry
-(defun state_of (a0)
+(defbend (state_of :entry (:from "state_of" "hooks:322")) ((a0 issued)) calls
   (state-of a0))
 
-(declaim (ftype (function (bend-nat bend-nat opened) (values issued &optional)) issue-with))
-;; bend: issue.with bend/hooks/core.bend:327, public entry
-(defun issue-with (a0 a1 a2)
+(defbend (issue-with :entry (:from "issue.with" "hooks:327")) ((a0 bend-nat) (a1 bend-nat) (a2 opened)) issued
   ($issue_with (nat-in a0) (nat-in a1) a2))
 
-(declaim (ftype (function (bend-nat list calls) (values issued &optional)) issue))
-;; bend: issue bend/hooks/core.bend:334, public entry
-(defun issue (a0 a1 a2)
+(defbend (issue :entry (:from "issue" "hooks:334")) ((a0 bend-nat) (a1 list) (a2 calls)) issued
   ($issue (nat-in a0) a1 a2))
 
-(declaim (ftype (function (boolean token calls) (values calls &optional)) finish-put))
-;; bend: finish.put bend/hooks/core.bend:337, public entry
-(defun finish-put (a0 a1 a2)
+(defbend (finish-put :entry (:from "finish.put" "hooks:337")) ((a0 boolean) (a1 token) (a2 calls)) calls
   ($finish_put a0 a1 a2))
 
-(declaim (ftype (function (token calls) (values calls &optional)) finish))
-;; bend: finish bend/hooks/core.bend:346, public entry
-(defun finish (a0 a1)
+(defbend (finish :entry (:from "finish" "hooks:346")) ((a0 token) (a1 calls)) calls
   ($finish a0 a1))

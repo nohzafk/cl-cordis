@@ -69,11 +69,11 @@ for c in $CORES; do
 done
 [ "$bad" = 0 ] || exit 1
 
-# 2. Emit all 7 cores + private runtime + private Base as one image.
+# 2. Emit all 7 cores + private runtime + private Base (pruned by default) as one image.
 cat > "$T/IMAGE.json" <<EOF
 {
   "runtime": "cl-cordis.runtime",
-  "base": { "package": "cl-cordis.base", "file": "base.lisp", "prune": true },
+  "base": { "package": "cl-cordis.base", "file": "base.lisp" },
   "modules": [
     { "id": "keys",    "package": "cl-cordis.core.keys",    "source": "$BEND_DIR/keys/core.bend" },
     { "id": "comp",    "package": "cl-cordis.core.comp",    "source": "$BEND_DIR/comp/core.bend" },
@@ -87,12 +87,8 @@ cat > "$T/IMAGE.json" <<EOF
 EOF
 
 bun "$EMIT/src/emit-cl.ts" --image "$T/IMAGE.json" "$OUT" > "$T/emit.log" 2>&1 || { cat "$T/emit.log"; exit 1; }
-# Remove machine-local absolute-path maps/metadata and normalize origin comments.
+# Remove build metadata files (origins inside .lisp already use module ids, no machine paths).
 rm -f "$OUT"/*.map.json "$OUT/NAMES.json"
-ROOT_PREFIX="$ROOT/" EMIT_BASE="$EMIT/vendor/bend/bend2/" perl -pi -e '
-  s/\Q$ENV{ROOT_PREFIX}\E//g;
-  s/\Q$ENV{EMIT_BASE}\E/Base\//g;
-' "$OUT"/*.lisp
 
 md5sum_of() {
   if command -v md5 >/dev/null 2>&1; then md5 -q "$1"

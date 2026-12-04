@@ -24,59 +24,36 @@
 (declaim (inline make-dupid))
 (defstruct (dupid (:constructor make-dupid (id)) (:copier nil))
   (id 0 :type bend-nat :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type dupid))
 (declaim (inline make-dupkey))
 (defstruct (dupkey (:constructor make-dupkey (key)) (:copier nil))
   (key 0 :type bend-nat :read-only t))
+#+sbcl (declaim (sb-ext:freeze-type dupkey))
 (deftype err () '(or dupid dupkey))
 
 ; ---- Compiled Definitions ----
-(declaim (ftype (function (cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) $check_keys))
-(declaim (inline $check_keys))
-;; bend: check.keys bend/check/core.bend:14
-(defun $check_keys (_m_0)
-  (cond
-    ((cl-cordis.base::none-p _m_0)
-     cl-cordis.base::+none+)
-    (t
-     (let* ((_k_0 (the bend-nat (cl-cordis.base::bend-some-value _m_0))))
-    (cl-cordis.base::make-bend-some (make-dupkey _k_0))))))
+(defbend ($check_keys :inline (:from "check.keys" "check:14")) ((_m_0 cl-cordis.base::maybe)) cl-cordis.base::maybe
+  (if (cl-cordis.base::none-p _m_0)
+    cl-cordis.base::+none+
+    (let ((_k_0 (the bend-nat _m_0))) (make-dupkey _k_0))))
 
-(declaim (ftype (function (cl-cordis.base::maybe cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) $check_put))
-(declaim (inline $check_put))
-;; bend: check.put bend/check/core.bend:21
-(defun $check_put (_m_0 _keys_0)
-  (cond
-    ((cl-cordis.base::none-p _m_0)
-     _keys_0)
-    (t
-     (let* ((_i_0 (the bend-nat (cl-cordis.base::bend-some-value _m_0))))
-    (cl-cordis.base::make-bend-some (make-dupid _i_0))))))
+(defbend ($check_put :inline (:from "check.put" "check:21")) ((_m_0 cl-cordis.base::maybe) (_keys_0 cl-cordis.base::maybe)) cl-cordis.base::maybe
+  (if (cl-cordis.base::none-p _m_0)
+    _keys_0
+    (let ((_i_0 (the bend-nat _m_0))) (make-dupid _i_0))))
 
-(declaim (ftype (function (list list) (values cl-cordis.base::maybe &optional)) $check))
-(declaim (inline $check))
-;; bend: check bend/check/core.bend:28
-(defun $check (_root_0 _cs_0)
-  (let* ((_m_0 (cl-cordis.core.keys::$first_dup (cl-cordis.core.comp::$ids _cs_0))))
-    (cond
-    ((cl-cordis.base::none-p _m_0)
-     (let* ((_x_0 (cl-cordis.core.comp::$keys_of _cs_0)))
-    ($check_keys (cl-cordis.core.keys::$first_dup (append _root_0 _x_0)))))
-    (t
-     (let* ((_i_0 (the bend-nat (cl-cordis.base::bend-some-value _m_0))))
-    (cl-cordis.base::make-bend-some (make-dupid _i_0)))))))
+(defbend ($check :inline (:from "check" "check:28")) ((_root_0 list) (_cs_0 list)) cl-cordis.base::maybe
+  (let ((_m_0 (cl-cordis.core.keys::$first_dup (cl-cordis.core.comp::$ids _cs_0))))
+    (if (cl-cordis.base::none-p _m_0)
+      (let ((_x_0 (cl-cordis.core.comp::$keys_of _cs_0))) ($check_keys (cl-cordis.core.keys::$first_dup (append _root_0 _x_0))))
+      (let ((_i_0 (the bend-nat _m_0))) (make-dupid _i_0)))))
 
 ; ---- Public Exports ----
-(declaim (ftype (function (cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) check-keys))
-;; bend: check.keys bend/check/core.bend:14, public entry
-(defun check-keys (a0)
+(defbend (check-keys :entry (:from "check.keys" "check:14")) ((a0 cl-cordis.base::maybe)) cl-cordis.base::maybe
   ($check_keys a0))
 
-(declaim (ftype (function (cl-cordis.base::maybe cl-cordis.base::maybe) (values cl-cordis.base::maybe &optional)) check-put))
-;; bend: check.put bend/check/core.bend:21, public entry
-(defun check-put (a0 a1)
+(defbend (check-put :entry (:from "check.put" "check:21")) ((a0 cl-cordis.base::maybe) (a1 cl-cordis.base::maybe)) cl-cordis.base::maybe
   ($check_put a0 a1))
 
-(declaim (ftype (function (list list) (values cl-cordis.base::maybe &optional)) check))
-;; bend: check bend/check/core.bend:28, public entry
-(defun check (a0 a1)
+(defbend (check :entry (:from "check" "check:28")) ((a0 list) (a1 list)) cl-cordis.base::maybe
   ($check a0 a1))
