@@ -395,6 +395,13 @@ parks at an error must not hold the lock."
   (let ((f (runtime-activating rt)))
     (if f (fiber-id f) "an operation of cordis")))
 
+(defun reconcile-dirty (rt)
+  "Reconcile once, then keep settling dirty keys until none is left. Does not run queued operations."
+  (loop
+    (let ((keys (locked (rt) (shiftf (runtime-dirty rt) '()))))
+      (reconcile rt :keys keys)
+      (unless (locked (rt) (runtime-dirty rt)) (return)))))
+
 (defun run-ops (rt)
   "The runner: each queued operation alone, then the keys it made dirty settled, until none is left."
   (let ((*runtime* rt) (*fiber* nil)
@@ -419,10 +426,7 @@ parks at an error must not hold the lock."
                                       (return-from run)))))
               (let ((*abandon* (and (op-abandon op) op)))
                 (setf (op-values op) (multiple-value-list (funcall (op-fn op))))))))
-        (loop
-          (let ((keys (locked (rt) (shiftf (runtime-dirty rt) '()))))
-            (reconcile rt :keys keys)
-            (unless (locked (rt) (runtime-dirty rt)) (return))))
+        (reconcile-dirty rt)
         (unless (eq op :settle)
           (locked (rt)
             (setf (op-done op) t)
@@ -834,7 +838,9 @@ the descendants of all of them, with the keys they provide dirty in turn."
 (defun stop-affected (rt keys leaving &optional replacement)
   (let* ((live (locked (rt) (copy-list (runtime-live rt))))
          (stop (cascade-set rt live keys leaving)))
-    (when (and *replacement-fiber*
+    ;; The runner's dirty-key pass may restart the replacement. Explicit
+    ;; lifecycle calls from its callbacks still cannot stop it or its host.
+    (when (and *replacement-fiber* leaving
                (or (member *replacement-fiber* stop) (intersection (ancestors *replacement-fiber*) stop)))
       (fail 'cordis-error "~{~a~^, ~} cannot stop during replacement of ~a" (mapcar #'fiber-id stop) (fiber-id *replacement-fiber*)))
     (let ((*replacement-fiber* (or replacement *replacement-fiber*))
@@ -921,6 +927,7 @@ signals COMPONENT-ABANDONED once the operation is done (OPERATE)."
 config. Shared hook wrappers keep their places, new ones append, and dropped
 ones leave. If the candidate's apply fails, undo it, restore the old component,
 config and wrapper positions, and signal COMPONENT-ABANDONED without parking.
+The candidate and any rollback settle dirty keys before reporting their outcome.
 The candidate must be able to activate in this operation. APPLY-CONFIG entries
 are excluded."
   (when *op* (fail 'cordis-error "replacement must be a separate operation"))
@@ -960,7 +967,10 @@ are excluded."
                  (fiber-config fiber) (if config-p config old-config)
                  (fiber-error fiber) nil))
          (let ((*replacement-fiber* fiber))
-           (reconcile rt))
+           (reconcile-dirty rt))
+         (when (fiber-retired fiber)
+           ;; A dirty key can restart the host, whose old children leave with it.
+           (fail 'cordis-error "~a left with its host during replacement" id))
          (if (fiber-active fiber)
              (locked (rt) (when changed-hooks (chains-rejoin chains id hooks)))
              (let ((failed (fiber-error fiber)))
@@ -971,7 +981,7 @@ are excluded."
                      (fiber-config fiber) old-config
                      (fiber-error fiber) old-error))
              (let ((*replacement-fiber* fiber))
-               (reconcile rt))
+               (reconcile-dirty rt))
              (let ((rollback-error (fiber-error fiber)))
                (when (and rollback-error (not (eq rollback-error old-error)))
                  (fail 'component-abandoned "~a replacement failed: ~a; restoring the previous component failed: ~a"

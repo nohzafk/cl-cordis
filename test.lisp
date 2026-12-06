@@ -1240,6 +1240,90 @@
                  (null (cordis:chain-of "h")))
             (format nil "replacement ~a; chain ~s" replaced (cordis:chain-of "h")))))))
 
+(deftest "S7A-4.3-replace-dirty-candidate"
+  (with-runtime (:root '((:r :old) (:side :before) (:final :before)))
+    (hook-h)
+    (let* ((host (cordis:use (comp "host")))
+           (old (cordis:make-component
+                 :name "svc" :inject '(:r) :wrap (list (cons "h" (wrapper "old")))
+                 :apply (apply-of (let ((r (cordis:inject :r)))
+                                    (undoable (list :old r))
+                                    (when (eq r :new)
+                                      (cordis:in-fiber (nil) (cordis:provide :side :after)))))))
+           (svc (cordis:in-fiber (host) (cordis:use old)))
+           (candidate (comp "candidate" :inject '(:r)
+                            :apply (apply-of (let ((r (cordis:inject :r)))
+                                               (undoable (list :candidate r))
+                                               (if (eq r :old)
+                                                   (let ((rt (cordis::runtime)))
+                                                     ;; Queue the probe without a concurrent caller or a timing assumption.
+                                                     (cordis::locked (rt)
+                                                       (push (cordis::make-op :fn (lambda () (note (list :queued (not (null cordis::*abandon*))))))
+                                                             (cordis::runtime-ops rt)))
+                                                     (cordis:in-fiber (nil) (cordis:provide :r :new)))
+                                                   (error "candidate reapply failed")))))))
+      (cordis:use (comp "side-reader" :inject '(:side)
+                        :apply (apply-of (when (eq (cordis:inject :side) :after)
+                                           (note :side)
+                                           (cordis:in-fiber (nil) (cordis:provide :final :after))))))
+      (cordis:use (comp "final-reader" :inject '(:final)
+                        :apply (apply-of (when (eq (cordis:inject :final) :after) (note :final)))))
+      (let* ((result (handler-case (cordis:replace-component svc candidate)
+                       (cordis:component-abandoned (e) (princ-to-string e))))
+             (at-return (list (cordis:fiber-state svc) (length (cordis:parked))
+                              (remove :queued (events) :key (lambda (e) (and (consp e) (car e))))))
+             (restored (and (eq (cordis:find-fiber "svc") svc) (search "old" (cordis:chain "h" "x"))))
+             (retired (handler-case (cordis:retire host)
+                        (cordis:component-parked (e) (princ-to-string e)))))
+        (ok "S7A-4.3-replace-dirty-candidate a failed dirty reapply restores the child and settles rollback writes before returning"
+            (and (stringp result) (search "candidate reapply failed" result)
+                 (equal at-return '(:active 0 ((:do (:old :old)) (:undo (:old :old))
+                                               (:do (:candidate :old)) (:undo (:candidate :old))
+                                               (:do (:candidate :new)) (:undo (:candidate :new))
+                                               (:do (:old :new)) :side :final)))
+                 restored (eq (cordis:value :r) :new)
+                 (eq retired host) (null (cordis:find-fiber "svc"))
+                 (equal (last (events) 3) '(:final (:queued nil) (:undo (:old :new)))))
+            (format nil "replacement ~s; at return ~s; retire host ~s; events ~s"
+                    result at-return retired (events)))))))
+
+(deftest "S7A-4.3-replace-dirty-rollback"
+  (with-runtime (:root '((:r :old)))
+    (let* ((restoring nil)
+           (old (comp "svc" :inject '(:r)
+                      :apply (apply-of (let ((r (cordis:inject :r)))
+                                         (note (list :old r))
+                                         (case r
+                                           (:new (error "restored reapply failed"))
+                                           (:middle (cordis:in-fiber (nil) (cordis:provide :r :new)))
+                                           (:old (when restoring
+                                                   (cordis:in-fiber (nil) (cordis:provide :r :middle)))))))))
+           (svc (cordis:use old))
+           (candidate (comp "candidate" :apply (apply-of (setf restoring t) (error "candidate failed"))))
+           (failure (handler-case (cordis:replace-component svc candidate)
+                      (cordis:component-abandoned (e) (princ-to-string e)))))
+      (multiple-value-bind (state why) (cordis:status "svc")
+        (ok "S7A-4.3-replace-dirty-rollback an old apply failing in the rollback cascade is abandoned and reported"
+            (and (stringp failure) (search "candidate failed" failure) (search "restored reapply failed" failure)
+                 (eq state :failed) (search "restored reapply failed" (princ-to-string why))
+                 (eq (cordis:value :r) :new) (null (cordis:parked))
+                 (equal (events) '((:old :old) (:old :old) (:old :middle) (:old :new))))
+            (format nil "replacement ~s; state ~s; stored ~a; parked ~d; events ~s"
+                    failure state why (length (cordis:parked)) (events)))))))
+
+(deftest "S7A-4.3-replace-dirty-host"
+  (with-runtime (:root '((:r :old)))
+    (let* ((host (cordis:use (comp "host" :inject '(:r) :apply (apply-of (note (cordis:inject :r))))))
+           (svc (cordis:in-fiber (host) (cordis:use (comp "svc"))))
+           (candidate (comp "candidate" :apply (apply-of (cordis:in-fiber (nil) (cordis:provide :r :new)))))
+           (failure (handler-case (cordis:replace-component svc candidate)
+                      (cordis:cordis-error (e) (princ-to-string e)))))
+      (ok "S7A-4.3-replace-dirty-host a normal dirty restart of the host settles and cannot commit a retired child"
+          (and (stringp failure) (search "left with its host" failure)
+               (eq (cordis:value :r) :new) (eq (cordis:fiber-state host) :active)
+               (null (cordis:find-fiber "svc")) (null (cordis:parked)) (equal (events) '(:old :new)))
+          (format nil "replacement ~s; host ~s; events ~s" failure host (events))))))
+
 (deftest "S7A-4.3-replace-during-stop"
   (with-runtime ()
     (let* ((neighbor (cordis:use (comp "neighbor")))

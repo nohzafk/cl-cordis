@@ -156,6 +156,11 @@ mutant "replacement hides the reason the old component is blocked" \
 mutant "replacement drops the old apply failure from the report" \
   "(when (and rollback-error (not (eq rollback-error old-error)))" \
   "(when nil"
+mutant "replacement misses its candidate-dirty cascade" \
+  "           (reconcile-dirty rt))
+         (when (fiber-retired fiber)" \
+  "           (reconcile rt))
+         (when (fiber-retired fiber)"
 mutant "replacement lets its candidate stop the host" \
   "(when (and *replacement-fiber*" \
   "(when (and nil *replacement-fiber*"
