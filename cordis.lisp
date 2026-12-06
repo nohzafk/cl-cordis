@@ -56,6 +56,8 @@
            #:component-abandoned
            #:providing #:providers #:metadata #:merge-rule #:with-intercept #:fiber-intercept #:component-metadata
            #:define-hook #:chain #:chain-of #:component-wrap #:unknown-hook #:stale-inner #:stale-inner-reason
+           #:open-invocation #:resolve-invocation #:end-invocation
+           #:encode-invocation-token #:decode-invocation-token
            #:abandon #:retry))
 
 (in-package #:cl-cordis)
@@ -1197,6 +1199,47 @@ other form is evaluated as it is, and what it changes is not recorded."
 ;;; version in; an inactive fiber is passed over; an INNER called after its call
 ;;; has ended, or kept from an earlier activation of its fiber, signals
 ;;; STALE-INNER. A wrapper runs as its fiber; the default as the caller.
+
+(defun open-invocation (fiber-id)
+  "Open an endpoint call on an empty snapshot at position zero.
+Return an opaque token, or NIL if FIBER-ID has no activation record."
+  (let ((rt (runtime)))
+    (locked (rt) (chains-open (runtime-chains rt) fiber-id nil 0))))
+
+(defun resolve-invocation (fiber-id token)
+  "Resolve TOKEN against FIBER-ID's activation record. Return (:RESOLVED link),
+(:STALE), (:ENDED), (:UNISSUED), or NIL if there is no activation record.
+A link is (:DEFAULT) or (:PLUGIN fiber-id)."
+  (check-type token cl-cordis.core.hooks:token)
+  (let ((rt (runtime)))
+    (locked (rt) (chains-resolve (runtime-chains rt) fiber-id token))))
+
+(defun end-invocation (fiber-id token)
+  "End the call TOKEN names in FIBER-ID's activation record. Return NIL.
+A missing record, another activation, or a call that is not open has no effect."
+  (check-type token cl-cordis.core.hooks:token)
+  (let ((rt (runtime)))
+    (locked (rt) (chains-end (runtime-chains rt) fiber-id token)))
+  nil)
+
+(defun encode-invocation-token (token)
+  "Return a fresh plist (:ACTIVATION a :CALL c :POSITION p) for TOKEN."
+  (check-type token cl-cordis.core.hooks:token)
+  (list :activation (cl-cordis.core.hooks:activation-of token)
+        :call (cl-cordis.core.hooks:call-of token)
+        :position (cl-cordis.core.hooks:position-of token)))
+
+(defun decode-invocation-token (fields)
+  "Reconstruct an opaque token from a plist with exactly :ACTIVATION, :CALL,
+and :POSITION, in any order. Each value is an unsigned 48-bit integer.
+Use RESOLVE-INVOCATION to determine whether the token names an open call."
+  (unless (eql (list-length fields) 6)
+    (error "Expected an invocation token plist with three fields."))
+  (destructuring-bind (&key activation call position) fields
+    (check-type activation (unsigned-byte 48))
+    (check-type call (unsigned-byte 48))
+    (check-type position (unsigned-byte 48))
+    (cl-cordis.core.hooks:make-token activation call position)))
 
 (defun define-hook (name default)
   "Declare the hook NAME, a string, with DEFAULT, a function of one input, at the
