@@ -85,8 +85,9 @@
 (defmacro apply-of (&body body)
   `(lambda (config) (declare (ignorable config)) ,@body))
 
-(defun comp (name &key inject provide apply)
-  (cordis:make-component :name name :inject inject :provide provide :apply apply))
+(defun comp (name &key inject provide apply abandon-on-error)
+  (cordis:make-component :name name :inject inject :provide provide :apply apply
+                         :abandon-on-error abandon-on-error))
 
 (defun states (&rest fibers) (mapcar #'cordis:fiber-state fibers))
 
@@ -315,6 +316,7 @@
 
 (deftest "O2"
   (with-runtime ()
+    (cordis:use (comp "guest" :abandon-on-error t))
     (let* ((svc (cordis:use (comp "svc" :apply (apply-of (undoable 1) (error "the port is taken")))))
            (queued nil)
            (refusals (list (handler-case (progn (cordis:use (comp "other")) nil)
@@ -329,9 +331,9 @@
         (cordis:retire svc)
         (ok "O2 while an apply is parked, every other operation is refused at once and changes nothing; once it is answered they run again"
             (and (every (lambda (r) (and r (search "svc is parked" r))) refusals)
-                 (equal held '(:loading 1 ((:do 1))))
+                 (equal held '(:loading 2 ((:do 1))))
                  (eq (cordis:fiber-state queued) :active)
-                 (equal (mapcar #'cordis:fiber-id (cordis:fibers)) '("other"))
+                 (equal (mapcar #'cordis:fiber-id (cordis:fibers)) '("guest" "other"))
                  (equal (events) '((:do 1) (:undo 1) (:do :o))))
             (format nil "~s; held ~s; ~s" refusals held (events)))))))
 
@@ -450,6 +452,74 @@
                  (equal (events) '((:do :remote) (:undo :remote)))
                  (not (nth-value 1 (cordis:value :k))))
             (format nil "active ~s, published ~s, effects ~s" active published (events)))))))
+
+(deftest "O9a"
+  (with-runtime ()
+    (let ((cause (make-condition 'simple-error :format-control "guest start failed")))
+      (cordis:changes :guest-key (lambda (value present) (note (list :key value present))))
+      (let* ((result (handler-case
+                         (cordis:use (comp "guest" :provide '(:guest-key) :abandon-on-error t
+                                           :apply (apply-of (undoable :first)
+                                                            (cordis:provide :guest-key 7)
+                                                            (undoable :second)
+                                                            (error cause))))
+                       (cordis:component-abandoned (e) e)))
+             (fiber (cordis:find-fiber "guest"))
+             (parked (cordis:parked))
+             (held (list (and fiber (cordis:fiber-state fiber)) (events))))
+        (when parked (cordis:respond fiber 'cordis:abandon))
+        (ok "O9a an opted-in use reports its original apply error after reverse undo and key clear, leaving a failed fiber without parking"
+            (and (typep result 'cordis:component-abandoned)
+                 (eq cause (cordis:component-abandoned-cause result))
+                 (eq cause (and fiber (cordis:fiber-error fiber)))
+                 (null parked)
+                 (equal held '(:failed ((:key nil nil) (:do :first) (:key 7 t) (:do :second)
+                                        (:undo :second) (:undo :first) (:key nil nil)))))
+            (format nil "result ~a; parked ~s; held ~s" result (length parked) held))))))
+
+(deftest "O9b"
+  (with-runtime ()
+    (let* ((cause (make-condition 'simple-error :format-control "woken guest failed"))
+           (entered (sc:make-chan)) (gate (sc:make-chan))
+           (guest (cordis:use (comp "guest" :inject '(:dependency) :abandon-on-error t
+                                    :apply (apply-of (undoable (cordis:inject :dependency))
+                                                     (sc:send entered t)
+                                                     (sc:recv gate)
+                                                     (error cause)))))
+           (before (list (cordis:fiber-state guest) (cordis:blocked) (events)))
+           (provider (sb-thread:make-thread
+                      (lambda ()
+                        (handler-case
+                            (cordis:use (comp "provider" :provide '(:dependency)
+                                              :apply (apply-of (note :provider) (cordis:provide :dependency 7))))
+                          (cordis:cordis-error (e) e))))))
+      (sc:recv entered)
+      (let* ((late (sb-thread:make-thread
+                    (lambda ()
+                      (handler-case (cordis:use (comp "late" :apply (apply-of (note :late))))
+                        (cordis:cordis-error (e) e)))))
+             (queued (wait-for (lambda ()
+                                 (let ((rt (cordis::runtime)))
+                                   (cordis::locked (rt) (cordis::runtime-ops rt)))))))
+        (sc:send gate t)
+        (let* ((provided (sb-thread:join-thread provider))
+               (loaded (sb-thread:join-thread late))
+               (parked (cordis:parked))
+               (held (list (cordis:fiber-state guest) (events))))
+          (when parked (cordis:respond guest 'cordis:abandon))
+          (ok "O9b a blocked opted-in use returns normally; a later provision wakes it, its failure neither parks nor fails the provider, and a queued load runs after undo"
+              (and (equal before '(:inactive (("guest" :missing :dependency)) nil))
+                   queued
+                   (eq provided (cordis:find-fiber "provider"))
+                   (eq :active (cordis:fiber-state provided))
+                   (eq loaded (cordis:find-fiber "late"))
+                   (eq :active (cordis:fiber-state loaded))
+                   (eq guest (cordis:find-fiber "guest"))
+                   (eq cause (cordis:fiber-error guest))
+                   (null parked)
+                   (equal held '(:failed (:provider (:do 7) (:undo 7) :late))))
+              (format nil "before ~s; provider ~a; late ~a; parked ~s; held ~s"
+                      before provided loaded (length parked) held)))))))
 
 ;;; ---- observing: bendcord's watch, changes, status, active, faults ----
 

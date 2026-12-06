@@ -122,13 +122,17 @@ mutant "an operation that waits behind a parked one is run after the answer, not
   "          (unless t
             (setf (runtime-ops rt) (remove op (runtime-ops rt)))"
 mutant "an operation that abandons a failing apply parks it" \
-  "(when *abandon*
-                                                (setf failure c)" \
-  "(when nil
-                                                (setf failure c)"
+  "(when (or *abandon*" \
+  "(when (or nil"
 mutant "an apply abandoned in an operation that abandons is not the operation's failure" \
-  "(when (and failure *abandon* (not (op-condition *abandon*)))" \
-  "(when nil"
+  "(let ((report-to (or *abandon*" \
+  "(let ((report-to (or nil"
+mutant "a per-component opt-in to abandonment is ignored" \
+  "(component-abandon-on-error component)))" \
+  "nil))"
+mutant "a per-component abandonment fails an unrelated use" \
+  "(eq fiber (first (op-values *op*))) *op*))))" \
+  "*op*))))"
 mutant "rebuild does not pass on that it abandons" \
   ":abandon abandon)
     fiber))" \
