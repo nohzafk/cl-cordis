@@ -157,8 +157,11 @@ mutant "replacement lets its candidate stop the host" \
   "(when (and *replacement-fiber*" \
   "(when (and nil *replacement-fiber*"
 mutant "replacement lets reentrant planning restart the stopping version" \
-  "(or (eq f *suspended-fiber*) (fiber-error f))" \
-  "(fiber-error f)"
+  "(or (eq f *suspended-fiber*) (fiber-error f)" \
+  "(or (fiber-error f)"
+mutant "replacement lets a reentrant consumer see an uncommitted key" \
+  "(and (fiber-live f) (not (fiber-active f)))))" \
+  "nil))"
 mutant "a key is set without being declared" \
   "(unless (member key (component-provide (fiber-component fiber)) :test #'equal)
                     (refuse 'undeclared-access" \

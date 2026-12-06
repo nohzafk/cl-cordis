@@ -818,7 +818,11 @@ the descendants of all of them, with the keys they provide dirty in turn."
 (defun next-to-activate (rt)
   "The first fiber of the core plan's order that is not live, or nil."
   (locked (rt)
-    (let ((candidates (remove-if (lambda (f) (or (eq f *suspended-fiber*) (fiber-error f))) (runtime-loaded rt))))
+    (let ((candidates (remove-if (lambda (f)
+                                   (or (eq f *suspended-fiber*) (fiber-error f)
+                                       ;; A reentrant plan cannot depend on keys an apply has not committed.
+                                       (and (fiber-live f) (not (fiber-active f)))))
+                                 (runtime-loaded rt))))
       (find-if-not #'fiber-live (core-plan (runtime-root-keys rt) (mapcar #'comp-of candidates))))))
 
 (defun stop-affected (rt keys leaving &optional replacement)

@@ -1269,6 +1269,24 @@
                (eq (cordis:status "svc") :blocked) (null (cordis:find-fiber "source")) (null (cordis:parked)))
           (format nil "failure ~s; blocked ~s" failure (cordis:blocked))))))
 
+(deftest "S7A-4.3-replace-uncommitted-key"
+  (with-runtime ()
+    (let* ((neighbor (cordis:use (comp "neighbor")))
+           (old (comp "svc" :provide '(:k) :apply (apply-of (cordis:provide :k :old))))
+           (svc (cordis:use old))
+           (reader (cordis:use (comp "reader" :inject '(:k) :apply (apply-of (note (cordis:inject :k))))))
+           (candidate (comp "candidate" :provide '(:k) :apply (apply-of
+                                                               (cordis:provide :k :candidate)
+                                                               (cordis:retire neighbor)
+                                                               (error "candidate failed"))))
+           (failure (handler-case (cordis:replace-component svc candidate)
+                      (cordis:component-abandoned (e) e))))
+      (ok "S7A-4.3-replace-uncommitted-key reentrant reconciliation cannot start consumers on an applying provider"
+          (and failure (null (cordis:find-fiber "neighbor")) (eq (cordis:value :k) :old)
+               (eq (cordis:in-fiber (reader) (cordis:inject :k)) :old)
+               (equal (events) '(:old :old)))
+          (format nil "failure ~a; reader saw ~s" failure (events))))))
+
 (deftest "S7A-4.3-replace-hook-admission"
   (with-runtime ()
     (hook-h)
