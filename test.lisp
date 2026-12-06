@@ -817,6 +817,142 @@
                  (equal (events) '((:do 1) (:undo 1))))
             (format nil "~a ~s" refused (events)))))))
 
+(deftest "RF1"
+  (with-runtime (:root '((:cfg 1)))
+    (let* ((report nil) (cause (make-condition 'simple-error :format-control "connection lost"))
+           (steady (cordis:use (comp "steady" :apply (apply-of (undoable :steady)))))
+           (db (cordis:use (comp "db" :inject '(:cfg) :provide '(:db)
+                                 :apply (apply-of
+                                          (setf report (cordis:failure-reporter))
+                                          (cordis:provide :db (cordis:inject :cfg))
+                                          (undoable :db)
+                                          (cordis:use (comp "child" :apply (apply-of (undoable :child))))))))
+           (app (cordis:use (comp "app" :inject '(:db)
+                                  :apply (apply-of (note (list :app-up (cordis:inject :db)))
+                                                   (cordis:revertible nil (note (list :app-down (cordis:inject :db)))))))))
+      (funcall report cause)
+      (funcall report "duplicate")
+      (cordis:settle)
+      (cordis:provide :cfg 2)
+      (ok "RF1 runtime failure keeps its cause, stops dependents before the provider, and stays out of the plan"
+          (and (eq db (cordis:find-fiber "db"))
+               (equal (multiple-value-list (cordis:status "db")) (list :failed cause))
+               (equal (states db app steady) '(:failed :inactive :active))
+               (null (cordis:find-fiber "child"))
+               (not (nth-value 1 (cordis:value :db)))
+               (equal (events) '((:do :steady) (:do :db) (:do :child) (:app-up 1)
+                                 (:app-down 1) (:undo :child) (:undo :db))))
+          (format nil "~s; ~s" (states db app steady) (events)))
+      (cordis:revive db)
+      (ok "RF1 revive restores the failed component, its children and its consumers"
+          (and (equal (states db app steady) '(:active :active :active))
+               (eq :active (cordis:status "child"))
+               (equal (nthcdr 7 (events)) '((:do :db) (:app-up 2) (:do :child))))
+          (format nil "~s; ~s" (states db app steady) (events))))))
+
+(deftest "RF2"
+  (with-runtime ()
+    (let* ((report nil) (applies 0) (entered (sc:make-chan)) (release (sc:make-chan))
+           (svc (cordis:use (comp "svc" :apply (apply-of (incf applies) (setf report (cordis:failure-reporter))))))
+           (old report)
+           (loader (sb-thread:make-thread
+                    (lambda ()
+                      (cordis:use (comp "held" :apply (apply-of (sc:send entered t) (sc:recv release)))))))
+           (rebuilder nil) (server nil) (queued nil) (returned nil) (held nil))
+      (unwind-protect
+           (when (sc:recv entered :timeout 1)
+             (setf rebuilder (sb-thread:make-thread (lambda () (cordis:rebuild svc))))
+             (let ((rt (cordis::runtime)))
+               (setf queued (wait-for (lambda () (cordis::locked (rt) (cordis::runtime-ops rt))) 1)))
+             (setf server (sb-thread:make-thread
+                           (lambda ()
+                             (let ((cordis::*runtime* nil))
+                               (funcall old "superseded"))
+                             :returned))
+                   returned (sb-thread:join-thread server :timeout 1 :default :timed-out)
+                   held (cordis:status "svc")))
+        (sc:send release t)
+        (sb-thread:join-thread loader)
+        (when rebuilder (sb-thread:join-thread rebuilder))
+        (when (and server (eq returned :timed-out)) (sb-thread:join-thread server)))
+      (ok "RF2 a serving thread returns while the runner is held; its report behind rebuild cannot fail the same fiber's new activation"
+          (and queued (eq returned :returned) (eq held :active) (cordis:settle)
+               (eq svc (cordis:find-fiber "svc")) (eq :active (cordis:status "svc")) (= applies 2))
+          (format nil "queued ~s, returned ~s, held ~s, now ~s, applies ~d"
+                  (and queued t) returned held (cordis:status "svc") applies)))))
+
+(deftest "RF3"
+  (with-runtime ()
+    (let* ((trigger (sc:make-chan)) (returned (sc:make-chan)) (exited (sc:make-chan))
+           (svc (cordis:use (comp "svc" :apply (apply-of
+                                                (let ((report (cordis:failure-reporter)))
+                                                  (cordis:thread
+                                                   (lambda ()
+                                                     (unwind-protect
+                                                          (progn (sc:recv trigger)
+                                                                 (sc:send returned (handler-case
+                                                                                       (progn (funcall report "lost") :returned)
+                                                                                     (cordis:component-parked () :refused)))
+                                                                 (sc:recv trigger))
+                                                       (sc:send exited t)))))))))
+           (stuck (cordis:use (comp "stuck" :apply (apply-of (error "park here"))))))
+      (sc:send trigger t)
+      (let ((sent (sc:recv returned :timeout 1))
+            (held (cordis:status "svc"))
+            (refused (handler-case (progn (cordis:use (comp "late")) nil)
+                       (cordis:component-parked () t))))
+        (cordis:respond stuck 'cordis:abandon)
+        (ok "RF3 an owned thread queues while an unrelated apply is parked, then the runner cancels it on failure"
+            (and (eq sent :returned) (eq held :active) refused (cordis:settle)
+                 (equal (states svc stuck) '(:failed :failed))
+                 (equal (multiple-value-list (cordis:status "svc")) '(:failed "lost"))
+                 (sc:recv exited :timeout 1))
+            (format nil "sent ~s, held ~s, refused ~s, now ~s" sent held refused (states svc stuck)))))))
+
+(deftest "RF4"
+  (with-runtime ()
+    (let* ((applies 0) (report nil)
+           (svc (cordis:use (comp "svc" :apply (apply-of
+                                                (incf applies)
+                                                (setf report (cordis:failure-reporter))
+                                                (when (= applies 1)
+                                                  (funcall report "first attempt")
+                                                  (error "retry me")))))))
+      (cordis:respond svc 'cordis:retry)
+      (cordis:settle)
+      (let ((after-retry (cordis:status "svc")))
+        (funcall report "second attempt")
+        (ok "RF4 Retry gives the same fiber a fresh reporter and makes the first attempt's queued report stale"
+            (and (eq after-retry :active) (= applies 2) (cordis:settle)
+                 (equal (multiple-value-list (cordis:status "svc")) '(:failed "second attempt")))
+            (format nil "after retry ~s; now ~s" after-retry (multiple-value-list (cordis:status "svc"))))))))
+
+(deftest "RF5"
+  (with-runtime ()
+    (let* ((cause (make-condition 'simple-error :format-control "apply failed"))
+           (good (cordis:use (comp "good" :apply (apply-of
+                                                  (funcall (cordis:failure-reporter) "reported during apply")
+                                                  (undoable :good)))))
+           (bad (cordis:use (comp "bad" :apply (apply-of
+                                                (funcall (cordis:failure-reporter) "not the apply cause")
+                                                (error cause))))))
+      (cordis:respond bad 'cordis:abandon)
+      (ok "RF5 reports inside apply take effect only after successful apply; abandonment keeps its own cause"
+          (and (cordis:settle) (equal (states good bad) '(:failed :failed))
+               (equal (cordis:fiber-error good) "reported during apply") (eq (cordis:fiber-error bad) cause)
+               (equal (events) '((:do :good) (:undo :good))))
+          (format nil "~s; ~s" (states good bad) (events))))))
+
+(deftest "RF6"
+  (let ((report nil))
+    (with-runtime ()
+      (let ((svc (cordis:use (comp "svc" :apply (apply-of (setf report (cordis:failure-reporter)))))))
+        (cordis:retire svc)
+        (funcall report "already retired")
+        (ok "RF6 a stopped attempt cannot be failed" (and (cordis:settle) (null (cordis:fiber-error svc))))))
+    (ok "RF6 a reporter cannot start a runner on its closed runtime"
+        (handler-case (null (funcall report "already closed")) (error () nil)))))
+
 (deftest "R1"
   (with-runtime ()
     (let* ((n 0)

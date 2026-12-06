@@ -32,7 +32,7 @@
 ;;; An apply that signals an error normally parks the operation where the
 ;;; error was signalled, with its stack. ABANDON rolls back the apply; a
 ;;; component or operation can take it automatically. While an operation is
-;;; parked, every other operation is refused at once.
+;;; parked, every other synchronous operation is refused at once.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (require :sb-md5))
@@ -47,7 +47,7 @@
            #:use #:retire #:rebuild #:replace-component #:revive #:fibers #:find-fiber #:blocked
            #:watch #:changes #:status #:active #:faults
            #:fiber-id #:fiber-uid #:fiber-state #:fiber-error #:fiber-failures #:fiber-config #:fiber-parent
-           #:settle #:await #:parked #:respond #:parked-report
+           #:settle #:await #:parked #:respond #:parked-report #:failure-reporter
            #:*fiber* #:in-fiber #:effect #:revertible #:provide #:inject #:value #:config #:thread
            #:eval-form #:bind-function #:load-text #:definition-source #:undo-definition #:undo-definition-in #:definitions
            #:file-component #:apply-config #:amend-entry #:entries
@@ -280,6 +280,7 @@ or (:stale); nil when ID never activated."
   (committed '())  ; (key . binding): what it reads, fixed when it activates
   live             ; from the start of its activation until it is stopped
   active           ; once its apply has returned with every key it provides set
+  (generation 0)   ; advances for each apply attempt, including Retry
   retired          ; once it has left the loaded fibers
   error            ; why it failed: it stays out until REVIVE or REBUILD
   (failures '()))  ; the inverses that failed, as text
@@ -314,6 +315,7 @@ or (:stale); nil when ID never activated."
   (faults '())                             ; (id . text), newest first: the inverses that failed (FAULTS)
   (ops '())                                ; operations waiting to run, oldest first
   runner                                   ; the task that runs operations, while there are any
+  closed                                   ; no new failure reports once the scope is closing
   activating                               ; the fiber whose apply the runner is in
   (parks 0)                                ; how many times a task of the runtime has parked
   (places (make-hash-table :test 'equal))  ; (:function name) or (:variable name) -> (what it was . layers, newest first)
@@ -332,6 +334,7 @@ or (:stale); nil when ID never activated."
 (defvar *fiber* nil "The fiber this thread acts for; nil is the root.")
 (defvar *op* nil "The current operation or :SETTLE on the runner thread; nil on other threads.")
 (defvar *in-apply* nil "The fiber whose apply is running; nil outside an apply.")
+(defvar *apply-generation* nil "The generation bound while calling the component's apply.")
 (defvar *applying-fibers* '() "Fibers with an apply on the runner's stack, innermost first.")
 (defvar *abandon* nil "The operation that runs, when it gives up a failing apply rather than park (OPERATE :abandon); else nil.")
 
@@ -770,9 +773,10 @@ and calls the apply again."
       (commit)
       (let* ((failure nil)
              (outcome
-              (let ((*fiber* fiber) (*in-apply* fiber)
+              (let ((*fiber* fiber) (*in-apply* fiber) (*apply-generation* nil)
                     (*applying-fibers* (cons fiber *applying-fibers*)))
                 (loop
+                  (locked (rt) (incf (fiber-generation fiber)))
                   (restart-case
                       (handler-bind ((error (lambda (c)
                                               (when (or *abandon*
@@ -781,7 +785,8 @@ and calls the apply again."
                                                 (setf failure c)
                                                 (invoke-restart 'abandon)))))
                         (when (component-apply component)
-                          (funcall (component-apply component) (fiber-config fiber)))
+                          (let ((*apply-generation* (fiber-generation fiber)))
+                            (funcall (component-apply component) (fiber-config fiber))))
                         (let ((unset (core-missing (component-provide component)
                                                    (locked (rt)
                                                      (loop for key in (component-provide component)
@@ -876,6 +881,34 @@ leave; then activate what the plan allows, one at a time, planning again after e
     (let ((next (next-to-activate rt)))
       (unless next (return))
       (activate rt next))))
+
+(defun report-activation-failure (rt fiber generation cause)
+  "On the runner, fail only the activation that issued the reporter."
+  (when (locked (rt)
+          (when (and (= generation (fiber-generation fiber))
+                     (fiber-live fiber) (fiber-active fiber) (not (fiber-error fiber)))
+            (setf (fiber-error fiber) cause)))
+    (reconcile rt :failing (list fiber))))
+
+(defun failure-reporter ()
+  "During a component's apply, return a function of one argument, a condition or
+message string. The function queues a failure of this apply attempt and returns
+nil without waiting for cleanup, even from a serving thread or while the runner
+is parked. If the attempt is still active when the runner handles the report,
+it stops the component and its dependents, leaving the component loaded and
+failed with that cause until REVIVE or REBUILD. Reports for stale attempts or
+a closed runtime have no effect."
+  (unless (and *apply-generation* (eq *fiber* *in-apply*))
+    (fail 'cordis-error "failure-reporter must be obtained during a component's apply"))
+  (let ((rt (runtime)) (fiber *fiber*) (generation *apply-generation*))
+    (lambda (cause)
+      (check-type cause (or condition string))
+      (locked (rt)
+        (unless (runtime-closed rt)
+          (let ((op (make-op :fn (lambda () (report-activation-failure rt fiber generation cause)))))
+            (setf (runtime-ops rt) (append (runtime-ops rt) (list op)))
+            (ensure-runner rt))))
+      nil)))
 
 (defun use (component &key config id intercept)
   "Load COMPONENT as a fiber under the fiber this thread acts for: it is one of
@@ -1690,6 +1723,7 @@ root that failed, as text."
                  (operate rt (lambda ()
                                (reconcile rt :removed (locked (rt) (copy-list (runtime-loaded rt))))
                                (undo-ledger rt (runtime-root rt)))))))
+        (locked (rt) (setf (runtime-closed rt) t))
         (sc:send (runtime-stop rt) t)
         (sb-thread:join-thread (runtime-service rt) :default nil :timeout 30)
         (setf *runtime* nil))

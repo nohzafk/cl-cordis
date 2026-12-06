@@ -135,6 +135,18 @@ mutant "an operation that waits behind a parked one is run after the answer, not
             (setf (runtime-ops rt) (remove op (runtime-ops rt)))" \
   "          (unless t
             (setf (runtime-ops rt) (remove op (runtime-ops rt)))"
+mutant "a failure report ignores its activation generation" \
+  '(and (= generation (fiber-generation fiber))' \
+  '(and t'
+mutant "a failure report bypasses the cascade" \
+  '(reconcile rt :failing (list fiber))' \
+  '(stop-fiber rt fiber)'
+mutant "a failure report waits for the runner" \
+  '            (ensure-runner rt))))
+      nil)))' \
+  '            (ensure-runner rt))))
+      (unless *op* (wait-until rt (lambda () (null (runtime-runner rt)))))
+      nil)))'
 mutant "an operation that abandons a failing apply parks it" \
   "(when (or *abandon*" \
   "(when (or nil"
