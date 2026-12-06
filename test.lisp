@@ -1087,6 +1087,112 @@
             (and (equal got "file(default(x))") (equal (cordis:chain "h" "x") "default(x)") (not (sandbox-fbound "file-wrap")))
             (format nil "~s ~s" got (cordis:chain "h" "x")))))))
 
+(deftest "H8"
+  (with-runtime ()
+    (let ((a (cordis:use (comp "a"))) (b (cordis:use (comp "b"))))
+      (cordis:settle)
+      (let* ((id (cordis:fiber-id a))
+             (other-id (cordis:fiber-id b))
+             (token (cordis:open-invocation id))
+             (fields (cordis:encode-invocation-token token))
+             (decoded (cordis:decode-invocation-token fields))
+             (unissued (cordis:decode-invocation-token
+                        (list :activation (getf fields :activation)
+                              :call (1+ (getf fields :call))
+                              :position (getf fields :position))))
+             (other (cordis:open-invocation other-id)))
+        (ok "H8 endpoint calls start on an empty snapshot and round-trip through their public fields"
+            (and (= 0 (getf fields :call)) (= 1 (getf fields :position))
+                 (equal fields (cordis:encode-invocation-token decoded))
+                 (equal '(:resolved (:default)) (cordis:resolve-invocation id decoded))))
+        (ok "H8 an unknown fiber has no call record, and wrong-fiber and unissued tokens keep the core outcomes"
+            (and (null (cordis:open-invocation "unknown"))
+                 (null (cordis:resolve-invocation "unknown" decoded))
+                 (equal '(:stale) (cordis:resolve-invocation other-id decoded))
+                 (equal '(:unissued) (cordis:resolve-invocation id unissued))))
+        (cordis:end-invocation "unknown" decoded)
+        (cordis:end-invocation other-id decoded)
+        (cordis:end-invocation id unissued)
+        (ok "H8 ending a wrong-fiber or unissued token leaves the calls intact and does not issue a call"
+            (and (equal '(:resolved (:default)) (cordis:resolve-invocation other-id other))
+                 (equal '(:resolved (:default)) (cordis:resolve-invocation id token))
+                 (equal '(:unissued) (cordis:resolve-invocation id unissued))))
+        (cordis:end-invocation id decoded)
+        (cordis:end-invocation id decoded)
+        (ok "H8 ending the decoded token ends the original call and is idempotent"
+            (equal '(:ended) (cordis:resolve-invocation id token)))
+        (cordis:rebuild a)
+        (cordis:settle)
+        (let ((current (cordis:open-invocation id)))
+          (cordis:end-invocation id decoded)
+          (ok "H8 rebuilding makes the old token stale and ending it leaves the new call open"
+              (and (equal '(:stale) (cordis:resolve-invocation id token))
+                   (equal '(:resolved (:default)) (cordis:resolve-invocation id current))))
+          (cordis:end-invocation id current))
+        (cordis:end-invocation other-id other)))))
+
+(deftest "H10"
+  (with-runtime ()
+    (cordis:define-hook "h" (lambda (x) (list :default x (cordis:config :tag))))
+    (let* ((saved nil)
+           (remote (cordis:make-component
+                    :name "remote" :remote t
+                    :wrap (list (cons "h"
+                                      (lambda (token x)
+                                        (setf saved token)
+                                        (let ((one nil) (two nil))
+                                          (let ((thread (sb-thread:make-thread
+                                                         (lambda ()
+                                                           (setf one (cordis:next-invocation "remote" token x)
+                                                                 two (cordis:next-invocation "remote" token :again))))))
+                                            (sb-thread:join-thread thread))
+                                          (list one two)))))))
+           )
+      (cordis:use remote)
+      (cordis:settle)
+      (let ((got (cordis:chain "h" :input)))
+        (ok "H10 a remote wrapper gets a token and next-invocation works across threads repeatedly with the original caller"
+            (and (equal got '((:default :input nil) (:default :again nil)))
+                 (equal '(:ended) (cordis:resolve-invocation "remote" saved)))
+            (format nil "~s" got))
+        (ok "H10 a remote token cannot be reused after its wrapper returns"
+            (handler-case (progn (cordis:next-invocation "remote" saved :late) nil)
+              (cordis:stale-inner (e) (eq :ended (cordis:stale-inner-reason e))))
+)))))
+
+(deftest "H11"
+  (with-runtime ()
+    (let ((saved nil))
+      (cordis:define-hook "h" #'identity)
+      (cordis:use (cordis:make-component
+                   :name "remote" :remote t
+                   :wrap (list (cons "h" (lambda (token input)
+                                           (declare (ignore input))
+                                           (setf saved token)
+                                           (error "wrapper failed"))))))
+      (let ((failure (handler-case (progn (cordis:chain "h" nil) nil)
+                       (error (c) (princ-to-string c)))))
+        (ok "H11 a failing remote wrapper closes its invocation and releases its snapshot"
+            (and failure (search "wrapper failed" failure)
+                 (equal '(:ended) (cordis:resolve-invocation "remote" saved))
+                 (zerop (hash-table-count (cordis::runtime-invocations (cordis::runtime))))))))))
+
+(deftest "H9"
+  (let* ((max (1- (expt 2 48)))
+         (fields (list :position max :call max :activation max)))
+    (ok "H9 invocation token fields can be reordered and reach the full wire range"
+        (equal (list :activation max :call max :position max)
+               (cordis:encode-invocation-token (cordis:decode-invocation-token fields)))))
+  (dolist (fields (list '(:activation 0 :call 1)
+                        '(:activation 0 :call 1 :position 2 :extra 0)
+                        '(:activation 0 :call 1 :call 2)
+                        '(:activation -1 :call 1 :position 2)
+                        '(:activation 0 :call "1" :position 2)
+                        (list :activation 0 :call 1 :position (expt 2 48))))
+    (ok (format nil "H9 rejects invalid invocation token fields ~s" fields)
+        (handler-case (progn (cordis:decode-invocation-token fields) nil)
+          (error () t)))))
+
 (defun hooks-case-file ()
   (with-open-file (in (merge-pathnames "test/cases/cordis-hooks.sexp" (asdf:system-source-directory "cl-cordis")))
     (let ((*read-eval* nil)) (read in))))

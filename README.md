@@ -102,6 +102,14 @@ The root declares hooks with `(cordis:define-hook name default)`. Components wra
 
 - Wrappers execute outermost first (load order) over the default; inactive fibers are skipped without losing their slot, and `apply-config` replacements keep their slot in the chain.
 - A call runs against the chain snapshot taken when it started. Calling `inner` after its call ends signals `stale-inner` (`:ended`); calling an `inner` retained across fiber activations signals `stale-inner` (`:stale`).
+- A component marked `:remote t` receives `(wrapper token input)` instead of the local `(wrapper inner input)` signature. Its serving thread can call `(cordis:next-invocation fiber-id token input)` repeatedly while the wrapper is open; that call runs against the original snapshot and caller context. The invocation context is discarded when the wrapper returns, including when it signals.
+
+### 4. Endpoint Invocations
+
+- `(cordis:open-invocation fiber-id)` opens an endpoint call on an empty snapshot and returns an opaque token. It returns `nil` if the fiber has no activation record.
+- `(cordis:resolve-invocation fiber-id token)` returns `(:resolved (:default))` for an open endpoint call, `(:stale)` for a different activation, `(:ended)` for a finished call, `(:unissued)` for a call number that has never been opened, or `nil` if the fiber has no activation record.
+- `(cordis:end-invocation fiber-id token)` ends the named call if it is open in that activation and returns `nil`. Use it in an `unwind-protect` cleanup around the endpoint call.
+- `(cordis:encode-invocation-token token)` returns the plist `(:activation a :call c :position p)`. Each field is an unsigned 48-bit integer and can be encoded as a JSON integer. `(cordis:decode-invocation-token fields)` takes those three fields in any order and reconstructs the opaque token. Resolve it against the fiber ID to check whether the call is open.
 
 ---
 

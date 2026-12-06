@@ -56,6 +56,8 @@
            #:component-abandoned
            #:providing #:providers #:metadata #:merge-rule #:with-intercept #:fiber-intercept #:component-metadata
            #:define-hook #:chain #:chain-of #:component-wrap #:unknown-hook #:stale-inner #:stale-inner-reason
+           #:open-invocation #:resolve-invocation #:end-invocation
+           #:encode-invocation-token #:decode-invocation-token #:next-invocation
            #:abandon #:retry))
 
 (in-package #:cl-cordis)
@@ -238,6 +240,18 @@ or (:stale); nil when ID never activated."
               ((cl-cordis.core.hooks:ended-p o) (list :ended))
               (t (list :stale)))))))
 
+(defun clear-invocations (rt id)
+  (let (keys)
+    (maphash (lambda (key context)
+               (when (equal id (getf context :id)) (push key keys)))
+             (runtime-invocations rt))
+    (dolist (key keys) (remhash key (runtime-invocations rt)))))
+
+(defun token-key (token)
+  (list (cl-cordis.core.hooks:activation-of token)
+        (cl-cordis.core.hooks:call-of token)
+        (cl-cordis.core.hooks:position-of token)))
+
 (defun chains-end (c id token)
   "End the call TOKEN names (core finish): a token of another activation ends nothing."
   (let ((state (gethash id (chains-calls c))))
@@ -253,7 +267,8 @@ or (:stale); nil when ID never activated."
   apply            ; called with the fiber's config when the fiber activates; nil sets nothing
   fingerprint      ; what tells this component's code from another version of it
   (metadata '())   ; key value ...: what it declares of the keys it reads (METADATA)
-  (wrap '()))      ; ((hook . wrapper) ...): the hooks it wraps, at most once each (CHAIN)
+  (wrap '())       ; ((hook . wrapper) ...): the hooks it wraps, at most once each (CHAIN)
+  remote)          ; wrappers receive invocation tokens rather than INNER closures
 
 (defstruct (fiber (:print-object print-fiber))
   uid id component config parent
@@ -302,6 +317,7 @@ or (:stale); nil when ID never activated."
   (merges (make-hash-table :test 'equal))  ; key -> (merge . empty): how its metadata merges (MERGE-RULE)
   (hooks (make-hash-table :test 'equal))   ; hook -> its default (DEFINE-HOOK)
   (chains (make-chains))                   ; the wrappers of every hook, and the calls open on them
+  (invocations (make-hash-table :test 'equal)) ; token key -> saved hook execution context
   (replacing '())                          ; ids APPLY-CONFIG is putting a new version of: their wrappers keep their places
   (uid 0)
   scope service
@@ -459,6 +475,7 @@ behind it run, and once it is done it signals COMPONENT-ABANDONED."
   "FIBER leaves the loaded fibers for good."
   (drop-bindings rt fiber)
   (locked (rt)
+    (clear-invocations rt (fiber-id fiber))
     (setf (fiber-committed fiber) '()
           (fiber-live fiber) nil
           (fiber-active fiber) nil
@@ -714,6 +731,7 @@ ABANDON at once and is the operation's condition; ABANDON undoes what the apply 
 failed, RETRY undoes it and calls the apply again."
   (let ((component (fiber-component fiber)))
     (locked (rt)
+      (clear-invocations rt (fiber-id fiber))
       (setf (fiber-live fiber) t
             (fiber-active fiber) nil
             (runtime-live rt) (append (runtime-live rt) (list fiber))
@@ -1205,6 +1223,61 @@ other form is evaluated as it is, and what it changes is not recorded."
 ;;; has ended, or kept from an earlier activation of its fiber, signals
 ;;; STALE-INNER. A wrapper runs as its fiber; the default as the caller.
 
+(defun open-invocation (fiber-id)
+  "Open an endpoint call on an empty snapshot at position zero.
+Return an opaque token, or NIL if FIBER-ID has no activation record."
+  (let ((rt (runtime)))
+    (locked (rt) (chains-open (runtime-chains rt) fiber-id nil 0))))
+
+(defun resolve-invocation (fiber-id token)
+  "Resolve TOKEN against FIBER-ID's activation record. Return (:RESOLVED link),
+(:STALE), (:ENDED), (:UNISSUED), or NIL if there is no activation record.
+A link is (:DEFAULT) or (:PLUGIN fiber-id)."
+  (check-type token cl-cordis.core.hooks:token)
+  (let ((rt (runtime)))
+    (locked (rt) (chains-resolve (runtime-chains rt) fiber-id token))))
+
+(defun end-invocation (fiber-id token)
+  "End the call TOKEN names in FIBER-ID's activation record. Return NIL.
+A missing record, another activation, or a call that is not open has no effect."
+  (check-type token cl-cordis.core.hooks:token)
+  (let ((rt (runtime)))
+    (locked (rt) (chains-end (runtime-chains rt) fiber-id token)))
+  nil)
+
+(defun next-invocation (fiber-id token input)
+  "Run the remainder of a remote wrapper invocation on INPUT. The token is reusable until its wrapper returns."
+  (check-type token cl-cordis.core.hooks:token)
+  (let* ((rt (runtime))
+         (context (locked (rt) (gethash (token-key token) (runtime-invocations rt))))
+         (resolved (locked (rt) (chains-resolve (runtime-chains rt) fiber-id token))))
+    (unless context
+      (error 'stale-inner :reason (or (first resolved) :ended)
+             :message (format nil "remote inner token for ~a is not open" fiber-id)))
+    (unless (equal fiber-id (getf context :id))
+      (error 'stale-inner :reason :stale :message "remote inner token belongs to another fiber"))
+    (next-link rt (getf context :hook) fiber-id (getf context :snapshot) token input
+               (getf context :caller) (getf context :default))))
+
+(defun encode-invocation-token (token)
+  "Return a fresh plist (:ACTIVATION a :CALL c :POSITION p) for TOKEN."
+  (check-type token cl-cordis.core.hooks:token)
+  (list :activation (cl-cordis.core.hooks:activation-of token)
+        :call (cl-cordis.core.hooks:call-of token)
+        :position (cl-cordis.core.hooks:position-of token)))
+
+(defun decode-invocation-token (fields)
+  "Reconstruct an opaque token from a plist with exactly :ACTIVATION, :CALL,
+and :POSITION, in any order. Each value is an unsigned 48-bit integer.
+Use RESOLVE-INVOCATION to determine whether the token names an open call."
+  (unless (eql (list-length fields) 6)
+    (error "Expected an invocation token plist with three fields."))
+  (destructuring-bind (&key activation call position) fields
+    (check-type activation (unsigned-byte 48))
+    (check-type call (unsigned-byte 48))
+    (check-type position (unsigned-byte 48))
+    (cl-cordis.core.hooks:make-token activation call position)))
+
 (defun define-hook (name default)
   "Declare the hook NAME, a string, with DEFAULT, a function of one input, at the
 base of its chain. Declaring it again replaces the default."
@@ -1243,14 +1316,19 @@ base of its chain. Declaring it again replaces the default."
              (token (and wrapper (locked (rt) (chains-open (runtime-chains rt) id snap position)))))
 
         (unless token (fail 'cordis-error "~a, which wraps ~s, is not active" id hook))
+        (locked (rt)
+          (setf (gethash (token-key token) (runtime-invocations rt))
+                (list :id id :hook hook :snapshot snap :caller caller :default default)))
         (unwind-protect
-
-
              (let ((*fiber* fiber))
-               (funcall wrapper
-                        (lambda (input) (next-link rt hook id snap token input caller default))
-                        input))
-          (locked (rt) (chains-end (runtime-chains rt) id token))))))
+               (if (component-remote (fiber-component fiber))
+                   (funcall wrapper token input)
+                   (funcall wrapper
+                            (lambda (input) (next-link rt hook id snap token input caller default))
+                            input)))
+          (locked (rt)
+            (remhash (token-key token) (runtime-invocations rt))
+            (chains-end (runtime-chains rt) id token))))))
 
 (defun next-link (rt hook id snap token input caller default)
   "What the INNER of ID's wrapper runs: the rest of its own call's chain, or STALE-INNER."
