@@ -521,6 +521,29 @@
               (format nil "before ~s; provider ~a; late ~a; parked ~s; held ~s"
                       before provided loaded (length parked) held)))))))
 
+(deftest "S7A-4.3-replace"
+  (with-runtime ()
+    (let* ((old (comp "svc" :provide '(:k)
+                       :apply (apply-of (cordis:provide :k config) (undoable :old))))
+           (candidate (comp "svc" :provide '(:k)
+                             :apply (apply-of (cordis:provide :k config) (undoable :new)
+                                              (when (eq config :bad) (error "candidate failed")))))
+           (svc (cordis:use old :config :old))
+           (failure (handler-case (cordis:replace-component svc candidate :config :bad)
+                      (cordis:component-abandoned (e) (princ-to-string e)))))
+      (ok "S7A-4.3-replace a failing candidate cleans up, restores the old root fiber, and reports the failure without parking"
+          (and (stringp failure) (search "candidate failed" failure)
+               (eq (cordis:find-fiber "svc") svc) (eq (cordis:fiber-state svc) :active)
+               (eq (cordis:value :k) :old) (null (cordis:parked))
+               (equal (events) '((:do :old) (:undo :old) (:do :new) (:undo :new) (:do :old))))
+          (format nil "failure ~s; state ~s; value ~s; events ~s"
+                  failure (cordis:fiber-state svc) (cordis:value :k) (events)))
+      (ok "S7A-4.3-replace a later successful replacement installs the candidate on the same root fiber"
+          (and (eq (cordis:replace-component svc candidate :config :new) svc)
+               (eq (cordis:find-fiber "svc") svc) (eq (cordis:fiber-state svc) :active)
+               (eq (cordis:value :k) :new)
+               (equal (nthcdr 5 (events)) '((:undo :old) (:do :new))))))))
+
 ;;; ---- observing: bendcord's watch, changes, status, active, faults ----
 
 (deftest "O1"

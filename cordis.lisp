@@ -44,7 +44,7 @@
   (:export #:start #:stop #:running-p
            #:component #:make-component #:component-name #:component-inject #:component-provide
            #:component-abandon-on-error
-           #:use #:retire #:rebuild #:revive #:fibers #:find-fiber #:blocked
+           #:use #:retire #:rebuild #:replace-component #:revive #:fibers #:find-fiber #:blocked
            #:watch #:changes #:status #:active #:faults
            #:fiber-id #:fiber-uid #:fiber-state #:fiber-error #:fiber-failures #:fiber-config #:fiber-parent
            #:settle #:await #:parked #:respond #:parked-report
@@ -818,20 +818,23 @@ the descendants of all of them, with the keys they provide dirty in turn."
     (let ((candidates (remove-if #'fiber-error (runtime-loaded rt))))
       (find-if-not #'fiber-live (core-plan (runtime-root-keys rt) (mapcar #'comp-of candidates))))))
 
+(defun stop-affected (rt keys leaving)
+  (let* ((live (locked (rt) (copy-list (runtime-live rt))))
+         (stop (cascade-set rt live keys leaving)))
+    (dolist (f (reverse live))
+      (when (and (member f stop) (not (intersection (ancestors f) stop)) (fiber-live f))
+        (stop-fiber rt f)))))
+
 (defun reconcile (rt &key keys removed failing restart)
   "Stop what KEYS reach and REMOVED, FAILING and RESTART, newest first; REMOVED
 leave; then activate what the plan allows, one at a time, planning again after each."
-  (let* ((live (locked (rt) (copy-list (runtime-live rt))))
-         (stop (cascade-set rt live keys (union removed (union failing restart)))))
-    (dolist (f (reverse live))
-      (when (and (member f stop) (not (intersection (ancestors f) stop)) (fiber-live f))
-        (stop-fiber rt f)))
-    (dolist (f removed)
-      (unless (fiber-retired f) (leave rt f)))
-    (loop
-      (let ((next (next-to-activate rt)))
-        (unless next (return))
-        (activate rt next)))))
+  (stop-affected rt keys (union removed (union failing restart)))
+  (dolist (f removed)
+    (unless (fiber-retired f) (leave rt f)))
+  (loop
+    (let ((next (next-to-activate rt)))
+      (unless next (return))
+      (activate rt next))))
 
 (defun use (component &key config id intercept)
   "Load COMPONENT as a fiber under the fiber this thread acts for: it is one of
@@ -893,6 +896,51 @@ signals COMPONENT-ABANDONED once the operation is done (OPERATE)."
                   (reconcile rt :restart (and (fiber-live fiber) (list fiber))))
              :abandon abandon)
     fiber))
+
+(defun replace-component (fiber component &key (config nil config-p))
+  "Replace a root USE's component, keeping FIBER and its id. By default keep its
+config. If the candidate's apply fails, undo it, restore the old component and
+signal COMPONENT-ABANDONED without parking. The candidate must be able to
+activate in this operation. Hook wrappers and APPLY-CONFIG entries are excluded."
+  (when *op* (fail 'cordis-error "replacement must be a separate operation"))
+  (let ((rt (runtime)))
+    (operate
+     rt
+     (lambda ()
+       (let ((old (fiber-component fiber)) (old-config (fiber-config fiber))
+             (old-error (fiber-error fiber)) (id (fiber-id fiber)))
+         (checked (rt)
+           (unless (and (eq (fiber-parent fiber) (runtime-root rt))
+                        (member fiber (runtime-loaded rt)))
+             (refuse 'cordis-error "~a is not an installed root component" id))
+           (when (or (component-wrap old) (component-wrap component)
+                     (find fiber (runtime-entries rt) :key #'entry-fiber))
+             (refuse 'cordis-error "~a has hook wrappers or is managed by apply-config" id))
+           (let ((err (core-check (runtime-root-keys rt)
+                                  (loop for f in (runtime-loaded rt)
+                                        collect (if (eq f fiber)
+                                                    (list id (component-inject component) (component-provide component))
+                                                    (comp-of f (fiber-id f)))))))
+             (when err
+               (refuse 'provision-conflict "~a cannot replace its component: ~s is provided twice" id (second err)))))
+         (stop-affected rt nil (list fiber))
+         (locked (rt)
+           (setf (fiber-component fiber) component
+                 (fiber-config fiber) (if config-p config old-config)
+                 (fiber-error fiber) nil))
+         (reconcile rt)
+         (unless (fiber-active fiber)
+           (let ((failed (fiber-error fiber)))
+             ;; ACTIVATE has already undone a failed candidate's effects and saved its condition.
+             (locked (rt)
+               (setf (fiber-component fiber) old
+                     (fiber-config fiber) old-config
+                     (fiber-error fiber) old-error))
+             (reconcile rt)
+             (unless failed
+               (fail 'cordis-error "~a cannot activate its replacement: missing injected keys" id))))
+         fiber))
+     :abandon t)))
 
 (defun revive (fiber)
   "Let a failed FIBER activate again. Returns when the operation is done, or parked."
