@@ -102,6 +102,7 @@ The root declares hooks with `(cordis:define-hook name default)`. Components wra
 
 - Wrappers execute outermost first (load order) over the default; inactive fibers are skipped without losing their slot, and `apply-config` replacements keep their slot in the chain.
 - A call runs against the chain snapshot taken when it started. Calling `inner` after its call ends signals `stale-inner` (`:ended`); calling an `inner` retained across fiber activations signals `stale-inner` (`:stale`).
+- A component marked `:remote t` receives `(wrapper token input)` instead of the local `(wrapper inner input)` signature. Its serving thread can call `(cordis:next-invocation fiber-id token input)` repeatedly while the wrapper is open; that call runs against the original snapshot and caller context. The invocation context is discarded when the wrapper returns, including when it signals.
 
 ### 4. Endpoint Invocations
 

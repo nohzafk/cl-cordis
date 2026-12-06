@@ -1070,6 +1070,35 @@
           (cordis:end-invocation id current))
         (cordis:end-invocation other-id other)))))
 
+(deftest "H10"
+  (with-runtime ()
+    (cordis:define-hook "h" (lambda (x) (list :default x (cordis:config :tag))))
+    (let* ((saved nil)
+           (remote (cordis:make-component
+                    :name "remote" :remote t
+                    :wrap (list (cons "h"
+                                      (lambda (token x)
+                                        (setf saved token)
+                                        (let ((one nil) (two nil))
+                                          (let ((thread (sb-thread:make-thread
+                                                         (lambda ()
+                                                           (setf one (cordis:next-invocation "remote" token x)
+                                                                 two (cordis:next-invocation "remote" token :again))))))
+                                            (sb-thread:join-thread thread))
+                                          (list one two)))))))
+           )
+      (cordis:use remote)
+      (cordis:settle)
+      (let ((got (cordis:chain "h" :input)))
+        (ok "H10 a remote wrapper gets a token and next-invocation works across threads repeatedly with the original caller"
+            (and (equal got '((:default :input nil) (:default :again nil)))
+                 (equal '(:ended) (cordis:resolve-invocation "remote" saved)))
+            (format nil "~s" got))
+        (ok "H10 a remote token cannot be reused after its wrapper returns"
+            (handler-case (progn (cordis:next-invocation "remote" saved :late) nil)
+              (cordis:stale-inner (e) (eq :ended (cordis:stale-inner-reason e))))
+)))))
+
 (deftest "H9"
   (let* ((max (1- (expt 2 48)))
          (fields (list :position max :call max :activation max)))
