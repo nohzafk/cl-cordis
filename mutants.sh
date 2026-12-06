@@ -237,6 +237,9 @@ mutant "a component's thread is not cancelled" \
 mutant "a definition is not an effect" \
   "(define-place (list :function name) (lambda () (eval form)) source))" \
   "(eval form))"
+mutant "definition inverse loses atomicity against retire (D5)" \
+  "(lambda () (locked (rt) (undo)))" \
+  "#'undo"
 mutant "taking a definition out puts back what the image had, whatever is left" \
   "(restore-place place (if (cdr cell) (layer-value (second cell)) (car cell)))" \
   "(restore-place place (car cell))"

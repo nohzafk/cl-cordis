@@ -917,6 +917,35 @@
                (progn (cordis:retire b) (eq original (fdefinition name)))
                (not (cordis:definitions))))))))
 
+(deftest "D5"
+  (with-runtime ()
+    (let* ((name 'cordis-sandbox::greet)
+           (original (fdefinition name))
+           (owner (cordis:use (definer "owner" "(defun cordis-sandbox::greet () :owner)")))
+           (remove-layer (fdefinition 'cordis::remove-layer))
+           (entered nil) (undone nil) (at-retire nil))
+      (cordis:settle)
+      (flet ((retire-and-observe ()
+               (cordis:retire owner)
+               (setf at-retire (fdefinition name))))
+        (unwind-protect
+             (progn
+               (setf (fdefinition 'cordis::remove-layer)
+                     (lambda (rt place layer)
+                       (unless entered
+                         (setf entered t)
+                         ;; With undo paused before restoration, let the runner
+                         ;; retire the owner if the runtime lock is not held.
+                         (unless (sb-thread:holding-mutex-p (cordis::runtime-lock rt))
+                           (retire-and-observe)))
+                       (funcall remove-layer rt place layer)))
+               (setf undone (cordis:undo-definition-in owner name)))
+          (setf (fdefinition 'cordis::remove-layer) remove-layer))
+        (unless at-retire (retire-and-observe)))
+      (ok "D5 retirement cannot leave the owner's definition effective while undo is restoring it"
+          (and entered undone (eq original at-retire))
+          (format nil "at retire return: ~s" (funcall at-retire))))))
+
 (deftest "D3"
   (with-runtime ()
     (let* ((take-out nil)

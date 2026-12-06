@@ -555,29 +555,36 @@ with it, and each child stops here. The entries, and the inverses by value."
 
 ;;; ---- effects ----
 
-(defun effect (callback)
-  "Call CALLBACK, which changes something and returns the function that undoes
-the change. The undo is kept in the ledger of the fiber this thread acts for,
-and is run when that fiber stops. Returns a function that undoes it now, once."
+(defun call-with-effect (callback &key atomic-inverse)
   (let* ((rt (runtime)) (fiber (here rt)))
     (unless (locked (rt) (installed-p rt fiber))
       (fail 'cordis-error "~a is not installed: the effect would belong to nothing that can undo it" (fiber-id fiber)))
     (let ((inverse (funcall callback)))
       (when (functionp inverse)
         (let ((armed t) (dispose nil))
-          (setf dispose
-                (lambda ()
-                  (when (locked (rt)
-                          (prog1 armed
-                            (setf armed nil
-                                  (fiber-ledger fiber) (remove dispose (fiber-ledger fiber) :key #'cdr))))
-                    (funcall inverse)
-                    t)))
+          (flet ((undo ()
+                   (when (locked (rt)
+                           (prog1 armed
+                             (setf armed nil
+                                   (fiber-ledger fiber) (remove dispose (fiber-ledger fiber) :key #'cdr))))
+                     (funcall inverse)
+                     t)))
+            ;; For a definition, retire must not see the ledger entry gone before
+            ;; the binding is restored. Caller-supplied inverses run outside the lock.
+            (setf dispose (if atomic-inverse
+                              (lambda () (locked (rt) (undo)))
+                              #'undo)))
           (unless (locked (rt) (when (installed-p rt fiber) (push (cons :effect dispose) (fiber-ledger fiber)) t))
             ;; the fiber stopped while the callback ran
             (funcall dispose)
             (fail 'cordis-error "~a stopped while an effect of it ran; the effect is undone" (fiber-id fiber)))
           dispose)))))
+
+(defun effect (callback)
+  "Call CALLBACK, which changes something and returns the function that undoes
+the change. The undo is kept in the ledger of the fiber this thread acts for,
+and is run when that fiber stops. Returns a function that undoes it now, once."
+  (call-with-effect callback))
 
 (defmacro revertible (action &body undo)
   "Evaluate ACTION as an effect whose inverse is UNDO."
@@ -1236,7 +1243,7 @@ fiber sets again changes the layer the fiber has, so that no earlier value is ke
              (setf layer top))
             (t
              (let ((dispose
-                     (effect
+                     (call-with-effect
                       (lambda ()
                         (let ((before (place-value place)))
                           (run)
@@ -1245,7 +1252,8 @@ fiber sets again changes the layer the fiber has, so that no earlier value is ke
                             (let ((cell (or (gethash place (runtime-places rt))
                                             (setf (gethash place (runtime-places rt)) (list before)))))
                               (push layer (cdr cell))))
-                          (lambda () (remove-layer rt place layer)))))))
+                          (lambda () (remove-layer rt place layer))))
+                      :atomic-inverse t)))
                (setf (layer-dispose layer) dispose)))))
     (values results layer)))
 
