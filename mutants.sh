@@ -93,10 +93,8 @@ mutant "the cascade is not asked: nothing that reads a key restarts" \
   "(set (union (core-cascade (mapcar #'comp-of live) keys) leaving))" \
   "(set leaving)"
 mutant "fibers stop oldest first" \
-  "(dolist (f (reverse live))
-      (when (and (member f stop)" \
-  "(dolist (f live)
-      (when (and (member f stop)"
+  "(dolist (f (reverse live))" \
+  "(dolist (f live)"
 mutant "a fiber's children are not stopped with it" \
   "(kids (remove-if-not (lambda (f) (intersection (ancestors f) set)) (locked (rt) (runtime-loaded rt))))" \
   "(kids '())"
@@ -180,12 +178,10 @@ mutant "a key is read without being declared" \
   "(return (let ((b (live-binding rt key))) (and b (binding-value b)))))"
 mutant "a key set again by an active fiber restarts nothing" \
   "(when (fiber-active fiber)
-                    (pushnew key (runtime-dirty rt) :test #'equal)
-                    t)" \
-  "(when (fiber-active fiber)
-                    t)"
+                    (pushnew key (runtime-dirty rt) :test #'equal)" \
+  "(when (fiber-active fiber)"
 mutant "a set returns before what reads the key has restarted" \
-  "(when (and active (not *op*))" \
+  "(when (and wait active (not *op*))" \
   "(when nil"
 mutant "an apply that leaves a provided key unset activates" \
   "(when unset
@@ -283,8 +279,10 @@ mutant "a fiber's wrapper is added at the front of the chain" \
 mutant "a new version put in by the list goes to the end of the chain" \
   "(if replacing
                        (chains-rejoin (runtime-chains rt) id hooks)" \
-  "(if nil
-                       (chains-rejoin (runtime-chains rt) id hooks)"
+  "(if replacing
+                       (progn
+                         (chains-remove (runtime-chains rt) id)
+                         (dolist (hook hooks) (chains-add (runtime-chains rt) hook id)))"
 mutant "a fiber the list puts a new version of loses its place when it is taken out" \
   "(unless (member (fiber-id fiber) (runtime-replacing rt) :test #'equal)
       (chains-remove" \
@@ -295,14 +293,14 @@ mutant "a fiber taken out keeps its wrappers" \
       (chains-remove (runtime-chains rt) (fiber-id fiber)))" \
   ""
 mutant "a fiber that is not active is not passed over" \
-  "(lambda (id) (let ((f (loaded-fiber rt id))) (and f (fiber-active f))))" \
-  "(lambda (id) (loaded-fiber rt id))"
+  "(lambda (id) (let ((f (loaded-fiber rt id))) (and f (fiber-active f) (fiber-wrapper f hook))))" \
+  "(lambda (id) (let ((f (loaded-fiber rt id))) (and f (fiber-wrapper f hook))))"
 mutant "a call runs the chain as it is when each link runs, not as it was when the call started" \
   "(:resolved (run-link rt hook snap (second r)" \
   "(:resolved (run-link rt hook (chains-snapshot (runtime-chains rt) hook (lambda (id) (let ((f (loaded-fiber rt id))) (and f (fiber-active f))))) (second r)"
 mutant "a call's token is never ended" \
-  "(locked (rt) (chains-end (runtime-chains rt) id token))))))" \
-  "nil))))"
+  "(chains-end (runtime-chains rt) id token))))))" \
+  "nil)))))"
 mutant "an activation keeps the calls of the one before" \
   "(chains-activate (runtime-chains rt) (fiber-id fiber))
       (changed rt))" \
@@ -316,9 +314,9 @@ mutant "a component that wraps a hook twice is let in" \
   "(unless t"
 mutant "a wrapper runs as the caller" \
   "(let ((*fiber* fiber))
-               (funcall wrapper" \
-  "(let ()
-               (funcall wrapper"
+               (if (component-remote (fiber-component fiber))" \
+  "(let ((*fiber* caller))
+               (if (component-remote (fiber-component fiber))"
 mutant "the default runs as the innermost wrapper" \
   "(let ((*fiber* caller)) (funcall default input))" \
   "(funcall default input)"
