@@ -1311,6 +1311,53 @@
             (format nil "replacement ~s; state ~s; stored ~a; parked ~d; events ~s"
                     failure state why (length (cordis:parked)) (events)))))))
 
+(deftest "S7A-4.3-replace-dirty-cause"
+  (with-runtime (:root '((:r :old)))
+    (let* ((cause (make-condition 'simple-error :format-control "candidate reapply failed"))
+           (svc (cordis:use (comp "svc")))
+           (waiting (cordis:use (cordis:make-component :name "waiting" :inject '(:k) :abandon-on-error t
+                                                     :apply (apply-of (error "waiting failed")))))
+           (candidate (comp "candidate" :inject '(:r) :provide '(:k)
+                            :apply (apply-of
+                                     (when (eq (cordis:inject :r) :new) (error cause))
+                                     (cordis:provide :k :candidate)
+                                     (cordis:in-fiber (nil) (cordis:provide :r :new)))))
+           (failure (handler-case (cordis:replace-component svc candidate)
+                      (cordis:component-abandoned (e) e))))
+      (ok "S7A-4.3-replace-dirty-cause a woken component keeps its own error and cannot steal the candidate error"
+          (and failure (eq cause (cordis:component-abandoned-cause failure))
+               (search "candidate reapply failed" (princ-to-string failure))
+               (eq (cordis:status "svc") :active) (eq (cordis:status "waiting") :failed)
+               (search "waiting failed" (princ-to-string (cordis:fiber-error waiting))))
+          (format nil "reported ~a; candidate cause ~a; waiting cause ~a" failure cause (cordis:fiber-error waiting))))))
+
+(deftest "S7A-4.3-replace-woken-error"
+  (with-runtime ()
+    (let* ((svc (cordis:use (comp "svc")))
+           (waiting (cordis:use (cordis:make-component :name "waiting" :inject '(:k) :abandon-on-error t
+                                                     :apply (apply-of (error "waiting failed")))))
+           (new (comp "svc" :provide '(:k) :apply (apply-of (cordis:provide :k :new))))
+           (result (handler-case (cordis:replace-component svc new)
+                     (cordis:component-abandoned (e) e))))
+      (ok "S7A-4.3-replace-woken-error a committed candidate does not report another component's failure"
+          (and (eq result svc) (eq (cordis:value :k) :new) (eq (cordis:fiber-state waiting) :failed))
+          (format nil "result ~a; waiting ~a" result waiting)))))
+
+(deftest "S7A-4.3-replace-rollback-host"
+  (with-runtime (:root '((:r :old)))
+    (let* ((cause (make-condition 'simple-error :format-control "candidate failed"))
+           (restore nil)
+           (host (cordis:use (comp "host" :inject '(:r))))
+           (old (comp "svc" :apply (apply-of (when restore (cordis:in-fiber (nil) (cordis:provide :r :new))))))
+           (svc (cordis:in-fiber (host) (cordis:use old)))
+           (failure (handler-case (cordis:replace-component svc (comp "candidate" :apply (apply-of (setf restore t) (error cause))))
+                      (cordis:component-abandoned (e) e))))
+      (ok "S7A-4.3-replace-rollback-host a host restart during rollback is reported with the original candidate condition"
+          (and failure (eq cause (cordis:component-abandoned-cause failure))
+               (search "candidate failed" (princ-to-string failure)) (search "left with its host" (princ-to-string failure))
+               (not (cordis:find-fiber "svc")) (eq (cordis:status "host") :active))
+          (format nil "reported ~a; child ~a" failure (cordis:find-fiber "svc"))))))
+
 (deftest "S7A-4.3-replace-dirty-host"
   (with-runtime (:root '((:r :old)))
     (let* ((host (cordis:use (comp "host" :inject '(:r) :apply (apply-of (note (cordis:inject :r))))))

@@ -126,7 +126,7 @@ mutant "an operation that abandons a failing apply parks it" \
   "(when (or *abandon*" \
   "(when (or nil"
 mutant "an apply abandoned in an operation that abandons is not the operation's failure" \
-  "(let ((report-to (or *abandon*" \
+  "(let ((report-to (or (and *abandon* (op-report-abandon *abandon*) *abandon*)" \
   "(let ((report-to (or nil"
 mutant "a per-component opt-in to abandonment is ignored" \
   "(component-abandon-on-error component)))" \
@@ -148,6 +148,17 @@ mutant "replacement exposes reserved wrapper slots to chain observers" \
 mutant "replacement invokes reserved old-only wrapper slots" \
   "(and f (fiber-active f) (fiber-wrapper f hook))" \
   "(and f (fiber-active f))"
+mutant "replacement gives the result to the first failure from any component" \
+  ':abandon t :report-abandon nil)))' \
+  ':abandon t :report-abandon t)))'
+mutant "replacement says rollback is blocked instead of retired" \
+  '(when (fiber-retired fiber)
+               (replacement-failure id failed' \
+  '(when nil
+               (replacement-failure id failed'
+mutant "replacement does not expose the original candidate condition" \
+  "(error 'component-abandoned :cause cause" \
+  "(error 'component-abandoned :cause nil"
 mutant "replacement hides the reason the old component is blocked" \
   "(when (and (null rollback-error) was-active (not (fiber-active fiber)))" \
   "(when nil"

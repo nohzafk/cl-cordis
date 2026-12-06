@@ -299,7 +299,7 @@ or (:stale); nil when ID never activated."
 
 (defstruct layer fiber value source dispose)
 (defstruct entry id print fiber)
-(defstruct op fn started done values condition abandon direct-use)
+(defstruct op fn started done values condition abandon report-abandon direct-use)
 
 (defstruct runtime
   (lock (sb-thread:make-mutex :name "cordis"))
@@ -439,16 +439,17 @@ parks at an error must not hold the lock."
           (sc:spawn (lambda () (run-ops rt)) :scope (runtime-scope rt) :restarts nil
                                              :name "cordis operations"))))
 
-(defun operate (rt fn &key abandon direct-use)
+(defun operate (rt fn &key abandon (report-abandon t) direct-use)
   "Run FN as one operation of the runtime, after the ones queued before it, and
 return its values once it is done, or parked. In the runner's own thread, FN is
 called at once. While an operation is parked, it is refused. ABANDON, true: an
 apply that fails in it is abandoned rather than parked, the operations queued
-behind it run, and once it is done it signals COMPONENT-ABANDONED. DIRECT-USE
-marks a USE operation, whose first result is the fiber it loaded."
+behind it run, and once it is done it signals COMPONENT-ABANDONED unless
+REPORT-ABANDON is false. DIRECT-USE marks a USE operation, whose first result
+is the fiber it loaded."
   (if *op*
       (funcall fn)
-      (let ((op (make-op :fn fn :abandon abandon :direct-use direct-use)))
+      (let ((op (make-op :fn fn :abandon abandon :report-abandon report-abandon :direct-use direct-use)))
         (locked (rt)
           (setf (runtime-ops rt) (append (runtime-ops rt) (list op)))
           (ensure-runner rt))
@@ -790,7 +791,7 @@ and calls the apply again."
                             (let ((runner (runtime-runner rt))) (and runner (sc:task-condition runner)))
                             "abandoned"))))
           ;; An opted-in fiber woken by someone else's operation only records its own failure.
-          (let ((report-to (or *abandon*
+          (let ((report-to (or (and *abandon* (op-report-abandon *abandon*) *abandon*)
                                (and (op-p *op*) (op-direct-use *op*)
                                     (eq fiber (first (op-values *op*))) *op*))))
             (when (and failure report-to (not (op-condition report-to)))
@@ -922,6 +923,10 @@ signals COMPONENT-ABANDONED once the operation is done (OPERATE)."
              :abandon abandon)
     fiber))
 
+(defun replacement-failure (id cause &optional rollback-reason)
+  (error 'component-abandoned :cause cause
+         :message (format nil "~a replacement failed: ~a~@[; ~a~]" id (or cause "missing injected keys") rollback-reason)))
+
 (defun replace-component (fiber component &key (config nil config-p))
   "Replace a USE's component, keeping FIBER, its parent and its id. By default keep its
 config. Shared hook wrappers keep their places, new ones append, and dropped
@@ -970,7 +975,10 @@ are excluded."
            (reconcile-dirty rt))
          (when (fiber-retired fiber)
            ;; A dirty key can restart the host, whose old children leave with it.
-           (fail 'cordis-error "~a left with its host during replacement" id))
+           (let ((cause (fiber-error fiber)))
+             (if cause
+                 (replacement-failure id cause "the component left with its host during replacement")
+                 (fail 'cordis-error "~a left with its host during replacement" id))))
          (if (fiber-active fiber)
              (locked (rt) (when changed-hooks (chains-rejoin chains id hooks)))
              (let ((failed (fiber-error fiber)))
@@ -982,17 +990,18 @@ are excluded."
                      (fiber-error fiber) old-error))
              (let ((*replacement-fiber* fiber))
                (reconcile-dirty rt))
+             (when (fiber-retired fiber)
+               (replacement-failure id failed "the previous component left with its host during rollback"))
              (let ((rollback-error (fiber-error fiber)))
                (when (and rollback-error (not (eq rollback-error old-error)))
-                 (fail 'component-abandoned "~a replacement failed: ~a; restoring the previous component failed: ~a"
-                       id (or failed "missing injected keys") rollback-error))
+                 (replacement-failure id failed (format nil "restoring the previous component failed: ~a" rollback-error)))
                (when (and (null rollback-error) was-active (not (fiber-active fiber)))
-                 (fail 'component-abandoned "~a replacement failed: ~a; restoring the previous component is blocked: ~s"
-                       id (or failed "missing injected keys") (cdr (assoc id (blocked) :test #'equal)))))
-             (unless failed
-               (fail 'cordis-error "~a cannot activate its replacement: missing injected keys" id))))
+                 (replacement-failure id failed (format nil "restoring the previous component is blocked: ~s" (cdr (assoc id (blocked) :test #'equal))))))
+             (if failed
+                 (replacement-failure id failed)
+                 (fail 'cordis-error "~a cannot activate its replacement: missing injected keys" id))))
          fiber))
-     :abandon t)))
+     :abandon t :report-abandon nil)))
 
 (defun revive (fiber)
   "Let a failed FIBER activate again. Returns when the operation is done, or parked."
