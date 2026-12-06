@@ -1099,6 +1099,23 @@
               (cordis:stale-inner (e) (eq :ended (cordis:stale-inner-reason e))))
 )))))
 
+(deftest "H11"
+  (with-runtime ()
+    (let ((saved nil))
+      (cordis:define-hook "h" #'identity)
+      (cordis:use (cordis:make-component
+                   :name "remote" :remote t
+                   :wrap (list (cons "h" (lambda (token input)
+                                           (declare (ignore input))
+                                           (setf saved token)
+                                           (error "wrapper failed"))))))
+      (let ((failure (handler-case (progn (cordis:chain "h" nil) nil)
+                       (error (c) (princ-to-string c)))))
+        (ok "H11 a failing remote wrapper closes its invocation and releases its snapshot"
+            (and failure (search "wrapper failed" failure)
+                 (equal '(:ended) (cordis:resolve-invocation "remote" saved))
+                 (zerop (hash-table-count (cordis::runtime-invocations (cordis::runtime))))))))))
+
 (deftest "H9"
   (let* ((max (1- (expt 2 48)))
          (fields (list :position max :call max :activation max)))
