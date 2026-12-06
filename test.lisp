@@ -1153,6 +1153,73 @@
                                     (("neighbor" "svc") "neighbor(new(default(x>neighbor>new)))"))))
                 (format nil "replacement ~a; chains ~s" replaced after))))))))
 
+(deftest "S7A-4.3-replace-after-retire"
+  (with-runtime ()
+    (hook-h)
+    (flet ((wrapped (name)
+             (cordis:make-component :name name :wrap (list (cons "h" (wrapper name))))))
+      (let* ((before (cordis:use (wrapped "before")))
+             (kept (cordis:use (wrapped "kept")))
+             (svc (cordis:use (wrapped "svc")))
+             (after (cordis:use (wrapped "after")))
+             (candidate (comp "candidate" :apply (apply-of (cordis:retire before) (error "candidate failed"))))
+             (failure (handler-case (cordis:replace-component svc candidate)
+                        (cordis:component-abandoned (e) e)))
+             (order (mapcar #'first (cordis:chain-of "h"))))
+        (ok "S7A-4.3-replace-after-retire rollback restores the relative order of surviving wrappers"
+            (and failure (null (cordis:find-fiber "before")) (eq (cordis:find-fiber "after") after)
+                 (eq (cordis:find-fiber "kept") kept) (equal order '("kept" "svc" "after")))
+            (format nil "failure ~a; order ~s" failure order))))))
+
+(deftest "S7A-4.3-replace-both-fail"
+  (with-runtime ()
+    (let* ((broken nil)
+           (old (comp "svc" :apply (apply-of (when broken (error "old apply failed")))))
+           (candidate (comp "candidate" :apply (apply-of (setf broken t) (error "candidate failed"))))
+           (svc (cordis:use old))
+           (failure (handler-case (cordis:replace-component svc candidate)
+                      (cordis:component-abandoned (e) (princ-to-string e)))))
+      (multiple-value-bind (state why) (cordis:status "svc")
+        (ok "S7A-4.3-replace-both-fail the caller sees both failures and the old fiber keeps its own failure"
+            (and failure (search "candidate failed" failure) (search "old apply failed" failure)
+                 (eq state :failed) (search "old apply failed" (princ-to-string why)) (null (cordis:parked)))
+            (format nil "reported ~s; state ~s; stored ~a" failure state why))))))
+
+(deftest "S7A-4.3-replace-child"
+  (with-runtime ()
+    (hook-h)
+    (let* ((parent (cordis:use (comp "host")))
+           (old (cordis:make-component :name "svc" :wrap (list (cons "h" (wrapper "old")))))
+           (new (cordis:make-component :name "svc" :wrap (list (cons "h" (wrapper "new")))))
+           (svc (cordis:in-fiber (parent) (cordis:use old)))
+           (bad (comp "bad" :apply (apply-of (cordis:retire parent))))
+           (failed (handler-case (cordis:replace-component svc bad)
+                     (cordis:cordis-error (e) e))))
+      (ok "S7A-4.3-replace-child a candidate cannot retire its host and a failed child replacement restores the old child"
+          (and (typep failed 'cordis:component-abandoned) (search "host" (princ-to-string failed))
+               (eq (cordis:find-fiber "host") parent) (eq (cordis:find-fiber "svc") svc)
+               (eq (cordis:status "svc") :active) (search "old" (cordis:chain "h" "x")))
+          (format nil "failure ~a; parent ~s; child ~s" failed (cordis:status "host") (cordis:status "svc")))
+      (let ((replaced (handler-case (cordis:replace-component svc new)
+                        (cordis:cordis-error (e) e))))
+        (ok "S7A-4.3-replace-child a successful replacement lives under the same host and leaves with it"
+            (and (eq replaced svc) (search "new" (cordis:chain "h" "x"))
+                 (progn (cordis:retire parent) (null (cordis:find-fiber "svc")))
+                 (null (cordis:chain-of "h")))
+            (format nil "replacement ~a; chain ~s" replaced (cordis:chain-of "h")))))))
+
+(deftest "S7A-4.3-replace-during-stop"
+  (with-runtime ()
+    (let* ((neighbor (cordis:use (comp "neighbor")))
+           (old (comp "svc" :apply (apply-of (note :old)
+                                             (cordis:effect (lambda () (lambda () (cordis:retire neighbor)))))))
+           (new (comp "svc" :apply (apply-of (note :new))))
+           (svc (cordis:use old)))
+      (cordis:replace-component svc new)
+      (ok "S7A-4.3-replace-during-stop reentrant retirement during release does not activate the old component again"
+          (and (null (cordis:find-fiber "neighbor")) (equal (events) '(:old :new)))
+          (format nil "events ~s" (events))))))
+
 (deftest "S7A-4.3-replace-hook-admission"
   (with-runtime ()
     (hook-h)

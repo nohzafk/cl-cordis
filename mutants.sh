@@ -138,6 +138,18 @@ mutant "rebuild does not pass on that it abandons" \
     fiber))" \
   ":abandon nil)
     fiber))"
+mutant "replacement ignores preceding wrappers during rollback" \
+  "count t)" \
+  "count nil)"
+mutant "replacement drops the old apply failure from the report" \
+  "(when (and rollback-error (not (eq rollback-error old-error)))" \
+  "(when nil"
+mutant "replacement lets its candidate stop the host" \
+  "(when (and *replacement-fiber*" \
+  "(when (and nil *replacement-fiber*"
+mutant "replacement lets reentrant planning restart the stopping version" \
+  "(or (eq f *suspended-fiber*) (fiber-error f))" \
+  "(fiber-error f)"
 mutant "a key is set without being declared" \
   "(unless (member key (component-provide (fiber-component fiber)) :test #'equal)
                     (refuse 'undeclared-access" \
