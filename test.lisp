@@ -360,6 +360,36 @@
                    (equal (mapcar #'cordis:fiber-id (cordis:fibers)) '("slow")))
               (format nil "~a ~s ~s" refused loaded (mapcar #'cordis:fiber-id (cordis:fibers)))))))))
 
+(deftest "O5"
+  (with-runtime ()
+    (let* ((gate (sc:make-chan)) (armed nil) (rebuilt nil) (late nil)
+           (svc (cordis:use (comp "svc" :apply (apply-of (undoable :s) (when armed (sc:recv gate) (error "it broke")))))))
+      (setf armed t)
+      (let ((rebuilder (sb-thread:make-thread
+                        (lambda ()
+                          (setf rebuilt (handler-case (progn (cordis:rebuild svc :abandon t) :returned)
+                                          (cordis:component-abandoned (e) (princ-to-string e))))))))
+        ;; held: svc's apply waits at the gate while a load is queued behind its rebuild
+        (wait-for (lambda () (= 2 (count '(:do :s) (events) :test #'equal))))
+        (let ((waiter (sb-thread:make-thread
+                       (lambda ()
+                         (setf late (handler-case (cordis:use (comp "late" :apply (apply-of (undoable :l))))
+                                      (cordis:component-parked (e) (princ-to-string e))))))))
+          (wait-for (lambda () (cordis::runtime-ops (cordis::runtime))))
+          (sc:send gate :go)
+          (sb-thread:join-thread rebuilder)
+          (sb-thread:join-thread waiter)
+          (let ((held (list (length (cordis:parked)) (cordis:fiber-state svc) (events))))
+            (when (cordis:parked) (cordis:respond svc 'cordis:abandon))
+            (setf armed nil)
+            (cordis:rebuild svc)
+            (ok "O5 a rebuild that abandons a failing apply parks nothing: it signals component-abandoned, the fiber is left failed, a load queued behind it runs, and a later rebuild starts it again"
+                (and (stringp rebuilt) (search "svc failed and was abandoned: it broke" rebuilt)
+                     late (not (stringp late)) (eq (cordis:fiber-state late) :active)
+                     (equal held '(0 :failed ((:do :s) (:undo :s) (:do :s) (:undo :s) (:do :l))))
+                     (eq (cordis:fiber-state svc) :active))
+                (format nil "rebuilt ~s; late ~s; held ~s; now ~s" rebuilt late held (cordis:fiber-state svc)))))))))
+
 ;;; ---- observing: bendcord's watch, changes, status, active, faults ----
 
 (deftest "O1"

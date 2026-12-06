@@ -121,6 +121,19 @@ mutant "an operation that waits behind a parked one is run after the answer, not
             (setf (runtime-ops rt) (remove op (runtime-ops rt)))" \
   "          (unless t
             (setf (runtime-ops rt) (remove op (runtime-ops rt)))"
+mutant "an operation that abandons a failing apply parks it" \
+  "(when *abandon*
+                                                (setf failure c)" \
+  "(when nil
+                                                (setf failure c)"
+mutant "an apply abandoned in an operation that abandons is not the operation's failure" \
+  "(when (and failure *abandon* (not (op-condition *abandon*)))" \
+  "(when nil"
+mutant "rebuild does not pass on that it abandons" \
+  ":abandon abandon)
+    fiber))" \
+  ":abandon nil)
+    fiber))"
 mutant "a key is set without being declared" \
   "(unless (member key (component-provide (fiber-component fiber)) :test #'equal)
                     (refuse 'undeclared-access" \

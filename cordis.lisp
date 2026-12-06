@@ -53,6 +53,7 @@
            #:image #:image-lines #:image-diff
            #:cordis-error #:undeclared-access #:inactive-access #:provision-conflict #:not-root #:duplicate-id
            #:component-parked
+           #:component-abandoned
            #:providing #:providers #:metadata #:merge-rule #:with-intercept #:fiber-intercept #:component-metadata
            #:define-hook #:chain #:chain-of #:component-wrap #:unknown-hook #:stale-inner #:stale-inner-reason
            #:abandon #:retry))
@@ -68,6 +69,7 @@
 (define-condition not-root (cordis-error) ())
 (define-condition duplicate-id (cordis-error) ())
 (define-condition component-parked (cordis-error) ())
+(define-condition component-abandoned (cordis-error) ())
 (define-condition unknown-hook (cordis-error) ())
 (define-condition stale-inner (cordis-error)
   ((reason :initarg :reason :reader stale-inner-reason))
@@ -279,7 +281,7 @@ or (:stale); nil when ID never activated."
 
 (defstruct layer fiber value source dispose)
 (defstruct entry id print fiber)
-(defstruct op fn started done values condition)
+(defstruct op fn started done values condition abandon)
 
 (defstruct runtime
   (lock (sb-thread:make-mutex :name "cordis"))
@@ -311,6 +313,7 @@ or (:stale); nil when ID never activated."
 (defvar *fiber* nil "The fiber this thread acts for; nil is the root.")
 (defvar *op* nil "True in the thread that runs the runtime's operations.")
 (defvar *in-apply* nil "True while a component's apply runs: an error there parks the operation.")
+(defvar *abandon* nil "The operation that runs, when it gives up a failing apply rather than park (OPERATE :abandon); else nil.")
 
 (defmacro locked ((rt) &body body)
   `(sb-thread:with-recursive-lock ((runtime-lock ,rt)) ,@body))
@@ -388,12 +391,14 @@ parks at an error must not hold the lock."
         (unless (eq op :settle)
           (locked (rt) (setf (op-started op) t))
           (block run
-            ;; A refusal or a fault outside a component's apply goes back to the caller; one in an apply parks.
+            ;; A refusal or a fault outside a component's apply goes back to the caller; one in an apply parks,
+            ;; unless the operation abandons a failing apply (OPERATE :abandon).
             (handler-bind ((error (lambda (c)
                                     (unless *in-apply*
                                       (setf (op-condition op) c)
                                       (return-from run)))))
-              (setf (op-values op) (multiple-value-list (funcall (op-fn op)))))))
+              (let ((*abandon* (and (op-abandon op) op)))
+                (setf (op-values op) (multiple-value-list (funcall (op-fn op))))))))
         (loop
           (let ((keys (locked (rt) (shiftf (runtime-dirty rt) '()))))
             (reconcile rt :keys keys)
@@ -403,13 +408,15 @@ parks at an error must not hold the lock."
             (setf (op-done op) t)
             (changed rt)))))))
 
-(defun operate (rt fn)
+(defun operate (rt fn &key abandon)
   "Run FN as one operation of the runtime, after the ones queued before it, and
 return its values once it is done, or parked. In the runner's own thread, FN is
-called at once. While an operation is parked, it is refused."
+called at once. While an operation is parked, it is refused. ABANDON, true: an
+apply that fails in it is abandoned rather than parked, the operations queued
+behind it run, and once it is done it signals COMPONENT-ABANDONED."
   (if *op*
       (funcall fn)
-      (let ((op (make-op :fn fn)))
+      (let ((op (make-op :fn fn :abandon abandon)))
         (locked (rt)
           (setf (runtime-ops rt) (append (runtime-ops rt) (list op)))
           (unless (runtime-runner rt)
@@ -695,7 +702,8 @@ the context ends with BODY, and threads started in BODY are not in it."
 (defun activate (rt fiber)
   "Activate FIBER: commit what its keys hold, call its component's apply, and
 check that it set every key it provides (core keys, missing). An error parks
-the operation there; ABANDON undoes what the apply did and leaves the fiber
+the operation there, or in an operation that abandons (OPERATE :abandon) takes
+ABANDON at once and is the operation's condition; ABANDON undoes what the apply did and leaves the fiber
 failed, RETRY undoes it and calls the apply again."
   (let ((component (fiber-component fiber)))
     (locked (rt)
@@ -711,11 +719,16 @@ failed, RETRY undoes it and calls the apply again."
                      (loop for key in (component-inject component)
                            collect (cons key (gethash key (runtime-store rt))))))))
       (commit)
-      (let ((outcome
+      (let* ((failure nil)
+             (outcome
               (let ((*fiber* fiber) (*in-apply* t))
                 (loop
                   (restart-case
-                      (progn
+                      (handler-bind ((error (lambda (c)
+                                              ;; an operation that abandons rather than park: no task parks, nothing waits for an answer
+                                              (when *abandon*
+                                                (setf failure c)
+                                                (invoke-restart 'abandon)))))
                         (when (component-apply component)
                           (funcall (component-apply component) (fiber-config fiber)))
                         (let ((unset (core-missing (component-provide component)
@@ -735,8 +748,12 @@ failed, RETRY undoes it and calls the apply again."
                       :report "Undo what the component has done, and leave it failed."
                       (return :abandoned)))))))
         (let ((why (and (eq outcome :abandoned)
-                        (or (let ((runner (runtime-runner rt))) (and runner (sc:task-condition runner)))
+                        (or failure
+                            (let ((runner (runtime-runner rt))) (and runner (sc:task-condition runner)))
                             "abandoned"))))
+          (when (and failure *abandon* (not (op-condition *abandon*)))
+            (setf (op-condition *abandon*)
+                  (make-condition 'component-abandoned :message (format nil "~a failed and was abandoned: ~a" (fiber-id fiber) failure))))
           (locked (rt) (setf (runtime-activating rt) nil))
           (cond ((eq outcome :done)
                  (locked (rt)
@@ -824,15 +841,18 @@ inverses run, its children's with them. Returns when it is out."
     (operate rt (lambda () (unless (fiber-retired fiber) (reconcile rt :removed (list fiber)))))
     fiber))
 
-(defun rebuild (fiber)
+(defun rebuild (fiber &key abandon)
   "Stop FIBER and activate it again from the start, what reads it first. A
-failed fiber is let in again. Returns when it is active again, parked, or waiting for a key."
+failed fiber is let in again. Returns when it is active again, parked, or waiting for a key.
+ABANDON, true: an apply that fails is abandoned rather than parked, and REBUILD
+signals COMPONENT-ABANDONED once the operation is done (OPERATE)."
   (let ((rt (runtime)))
     (when (eq *fiber* fiber)
       (fail 'cordis-error "~a cannot be rebuilt from its own apply" (fiber-id fiber)))
     (operate rt (lambda ()
                   (locked (rt) (setf (fiber-error fiber) nil (fiber-failures fiber) '()))
-                  (reconcile rt :restart (and (fiber-live fiber) (list fiber)))))
+                  (reconcile rt :restart (and (fiber-live fiber) (list fiber))))
+             :abandon abandon)
     fiber))
 
 (defun revive (fiber)
