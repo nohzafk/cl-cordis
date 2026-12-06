@@ -69,7 +69,7 @@ mutant "inverses run oldest first" \
   "(dolist (n (reverse (core-undo entries)))"
 mutant "an inverse that fails stops the ones behind it" \
   "(handler-case (let ((*fiber* owner)) (funcall thunk))
-          (error (e) (note-failure rt owner e)))" \
+            (error (e) (note-failure rt owner e)))" \
   "(let ((*fiber* owner)) (funcall thunk))"
 mutant "an inverse runs as the root, not as its fiber" \
   "(let ((*fiber* owner)) (funcall thunk))" \
@@ -104,8 +104,11 @@ mutant "the plan is not asked: fibers activate in load order" \
   "(find-if-not #'fiber-live (core-plan (runtime-root-keys rt) (mapcar #'comp-of candidates)))" \
   "(find-if-not #'fiber-live candidates)"
 mutant "a failed fiber activates again when the plan runs" \
-  "(let ((candidates (remove-if #'fiber-error (runtime-loaded rt))))" \
-  "(let ((candidates (runtime-loaded rt)))"
+  "(or (fiber-error f)" \
+  "(or nil"
+mutant "exiting descendants enter the activation plan" \
+  "(and leaving (intersection (ancestors f) leaving))" \
+  "nil"
 mutant "a load is not checked" \
   "(let ((err (core-check (runtime-root-keys rt)
 " \
@@ -157,8 +160,8 @@ mutant "replacement lets its candidate stop the host" \
   "(when (and *replacement-fiber*" \
   "(when (and nil *replacement-fiber*"
 mutant "replacement lets reentrant planning restart the stopping version" \
-  "(or (eq f *suspended-fiber*) (fiber-error f)" \
-  "(or (fiber-error f)"
+  '(*suspended-fibers* (if replacement (cons replacement *suspended-fibers*) *suspended-fibers*))' \
+  '(*suspended-fibers* *suspended-fibers*)'
 mutant "replacement lets a reentrant consumer see an uncommitted key" \
   "(and (fiber-live f) (not (fiber-active f)))))" \
   "nil))"

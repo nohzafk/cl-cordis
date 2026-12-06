@@ -517,14 +517,17 @@ with it, and each child stops here. The entries, and the inverses by value."
       (let ((entries (take fiber)))
         (values entries (coerce (reverse thunks) 'vector))))))
 
+(defvar *unwinding-ledgers* '() "Owners of ledgers whose children are leaving.")
+
 (defun undo-ledger (rt fiber)
   "Run FIBER's inverses, and its children's, in the order the core undo gives. One that fails is recorded, and the rest still run."
-  (multiple-value-bind (entries thunks) (take-ledger rt fiber)
-    (dolist (n (core-undo entries))
-      (destructuring-bind (owner . thunk) (aref thunks n)
-        ;; an inverse runs as the fiber it belongs to, so that it reads what that fiber read
-        (handler-case (let ((*fiber* owner)) (funcall thunk))
-          (error (e) (note-failure rt owner e)))))))
+  (let ((*unwinding-ledgers* (cons fiber *unwinding-ledgers*)))
+    (multiple-value-bind (entries thunks) (take-ledger rt fiber)
+      (dolist (n (core-undo entries))
+        (destructuring-bind (owner . thunk) (aref thunks n)
+          ;; an inverse runs as the fiber it belongs to, so that it reads what that fiber read
+          (handler-case (let ((*fiber* owner)) (funcall thunk))
+            (error (e) (note-failure rt owner e))))))))
 
 (defun stop-fiber (rt fiber)
   "Stop FIBER: it is no longer live, its inverses run, and what it provided is cleared."
@@ -813,16 +816,19 @@ the descendants of all of them, with the keys they provide dirty in turn."
               leaving (union leaving kids))))))
 
 (defvar *replacement-fiber* nil "The fiber a replacement operation owns until it commits or rolls back.")
-(defvar *suspended-fiber* nil "The replacement fiber excluded from reentrant planning while its old version stops.")
+(defvar *suspended-fibers* '() "Fibers excluded from reentrant planning while they leave or are replaced.")
 
 (defun next-to-activate (rt)
   "The first fiber of the core plan's order that is not live, or nil."
   (locked (rt)
-    (let ((candidates (remove-if (lambda (f)
-                                   (or (eq f *suspended-fiber*) (fiber-error f)
-                                       ;; A reentrant plan cannot depend on keys an apply has not committed.
-                                       (and (fiber-live f) (not (fiber-active f)))))
-                                 (runtime-loaded rt))))
+    (let* ((leaving (append *suspended-fibers* *unwinding-ledgers*))
+           (candidates (remove-if (lambda (f)
+                                    (or (fiber-error f)
+                                        (member f *suspended-fibers*)
+                                        (and leaving (intersection (ancestors f) leaving))
+                                        ;; A reentrant plan cannot depend on keys an apply has not committed.
+                                        (and (fiber-live f) (not (fiber-active f)))))
+                                  (runtime-loaded rt))))
       (find-if-not #'fiber-live (core-plan (runtime-root-keys rt) (mapcar #'comp-of candidates))))))
 
 (defun stop-affected (rt keys leaving &optional replacement)
@@ -832,7 +838,7 @@ the descendants of all of them, with the keys they provide dirty in turn."
                (or (member *replacement-fiber* stop) (intersection (ancestors *replacement-fiber*) stop)))
       (fail 'cordis-error "~{~a~^, ~} cannot stop during replacement of ~a" (mapcar #'fiber-id stop) (fiber-id *replacement-fiber*)))
     (let ((*replacement-fiber* (or replacement *replacement-fiber*))
-          (*suspended-fiber* (or replacement *suspended-fiber*)))
+          (*suspended-fibers* (if replacement (cons replacement *suspended-fibers*) *suspended-fibers*)))
       (dolist (f (reverse live))
         (when (and (member f stop) (not (intersection (ancestors f) stop)) (fiber-live f))
           (stop-fiber rt f))))))
@@ -840,9 +846,10 @@ the descendants of all of them, with the keys they provide dirty in turn."
 (defun reconcile (rt &key keys removed failing restart)
   "Stop what KEYS reach and REMOVED, FAILING and RESTART, newest first; REMOVED
 leave; then activate what the plan allows, one at a time, planning again after each."
-  (stop-affected rt keys (union removed (union failing restart)))
-  (dolist (f removed)
-    (unless (fiber-retired f) (leave rt f)))
+  (let ((*suspended-fibers* (append removed *suspended-fibers*)))
+    (stop-affected rt keys (union removed (union failing restart)))
+    (dolist (f removed)
+      (unless (fiber-retired f) (leave rt f))))
   (loop
     (let ((next (next-to-activate rt)))
       (unless next (return))

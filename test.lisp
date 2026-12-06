@@ -172,6 +172,38 @@
                  (equal (mapcar #'cordis:fiber-id (cordis:fibers)) '("reader")))
             (format nil "~s ~s ~s" up (events) (mapcar #'cordis:fiber-id (cordis:fibers))))))))
 
+(deftest "N3"
+  (dolist (path '(:retire :replace))
+    (with-runtime ()
+      (let* ((balance 0)
+             (neighbor (cordis:use (comp "neighbor" :apply (apply-of (undoable :neighbor)))))
+             (counted (comp "child" :apply
+                            (apply-of (cordis:revertible (incf balance)
+                                        (decf balance)
+                                        (note :undo-child)
+                                        (cordis:retire neighbor)))))
+             (child nil)
+             (host (cordis:use (comp "host" :apply
+                                     (apply-of (undoable :host)
+                                               (unless child
+                                                 (setf child (cordis:use (if (eq path :retire)
+                                                                            (comp "child")
+                                                                            counted)))))))))
+        (when (eq path :retire) (cordis:replace-component child counted))
+        (let ((before balance))
+          (ecase path
+            (:retire (cordis:retire host))
+            (:replace (cordis:replace-component host (comp "host" :apply (apply-of (note :new-host))))))
+          (ok (format nil "N3 ~a: an inverse can retire a neighbor without restarting the exiting subtree" path)
+              (and (= before 1) (zerop balance) (null (cordis:faults))
+                   (null (cordis:find-fiber "child")) (null (cordis:find-fiber "neighbor"))
+                   (equal (cordis:fibers) (when (eq path :replace) (list host)))
+                   (equal (events) (append '((:do :neighbor) (:do :host) :undo-child
+                                             (:undo :neighbor) (:undo :host))
+                                           (when (eq path :replace) '(:new-host)))))
+              (format nil "effect balance ~d -> ~d; fibers ~s; events ~s; faults ~s"
+                      before balance (cordis:fibers) (events) (cordis:faults))))))))
+
 ;;; ---- coeffects ----
 
 (defun db-component (url)
