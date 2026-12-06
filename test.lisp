@@ -427,6 +427,30 @@
             (and idle (cordis:settle) (equal (events) '(1 2)))
             (format nil "idle ~s, reader saw ~s" idle (events)))))))
 
+(deftest "O8"
+  (with-runtime ()
+    (let ((fiber
+            (cordis:use
+             (comp "remote" :provide '(:k)
+                   :apply (apply-of
+                           (let ((owner cordis:*fiber*))
+                             (sb-thread:join-thread
+                              (sb-thread:make-thread
+                               (lambda ()
+                                 (cordis:in-fiber (owner)
+                                   (cordis:provide :k 7 :wait nil)
+                                   (undoable :remote)))))))))))
+      (let ((active (eq (cordis:fiber-state fiber) :active))
+            (published (multiple-value-list (cordis:value :k)))
+            (applied (events)))
+        (cordis:retire fiber)
+        (ok "O8 an apply can wait for a serving thread to provide its key and register an effect on its fiber"
+            (and active (equal published '(7 t))
+                 (equal applied '((:do :remote)))
+                 (equal (events) '((:do :remote) (:undo :remote)))
+                 (not (nth-value 1 (cordis:value :k))))
+            (format nil "active ~s, published ~s, effects ~s" active published (events)))))))
+
 ;;; ---- observing: bendcord's watch, changes, status, active, faults ----
 
 (deftest "O1"
