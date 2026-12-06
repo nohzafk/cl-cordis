@@ -390,6 +390,43 @@
                      (eq (cordis:fiber-state svc) :active))
                 (format nil "rebuilt ~s; late ~s; held ~s; now ~s" rebuilt late held (cordis:fiber-state svc)))))))))
 
+(deftest "O6"
+  (with-runtime ()
+    (let* ((entered (sc:make-chan)) (gate (sc:make-chan))
+           (provider (cordis:use (comp "provider" :provide '(:k)
+                                       :apply (apply-of (cordis:provide :k 1))))))
+      (cordis:use (comp "reader" :inject '(:k)
+                        :apply (apply-of (note (list :up (cordis:inject :k)))
+                                         (cordis:revertible nil (note (list :down (cordis:inject :k)))))))
+      (let ((loader (sb-thread:make-thread
+                     (lambda ()
+                       (cordis:use (comp "held" :apply (apply-of (sc:send entered t) (sc:recv gate))))))))
+        (sc:recv entered)
+        (let (returned published held)
+          (unwind-protect
+               (let ((server (sb-thread:make-thread
+                              (lambda () (cordis:in-fiber (provider) (cordis:provide :k 2 :wait nil))))))
+                 (setf returned (sb-thread:join-thread server)
+                       published (multiple-value-list (cordis:value :k))
+                       held (events)))
+            (sc:send gate t)
+            (sb-thread:join-thread loader))
+          (ok "O6 a serving thread can publish while another apply is held, then the readers restart after it finishes"
+              (and (eql returned 2) (equal published '(2 t)) (equal held '((:up 1)))
+                   (cordis:settle) (equal (events) '((:up 1) (:down 1) (:up 2))))
+              (format nil "returned ~s, published ~s, held ~s, settled ~s" returned published held (events))))))))
+
+(deftest "O7"
+  (with-runtime ()
+    (let ((provider (cordis:use (comp "provider" :provide '(:k)
+                                      :apply (apply-of (cordis:provide :k 1))))))
+      (cordis:use (comp "reader" :inject '(:k) :apply (apply-of (note (cordis:inject :k)))))
+      (let ((idle (cordis:settle)))
+        (cordis:in-fiber (provider) (cordis:provide :k 2 :wait nil))
+        (ok "O7 a non-waiting provide starts reconciliation when the runner is idle"
+            (and idle (cordis:settle) (equal (events) '(1 2)))
+            (format nil "idle ~s, reader saw ~s" idle (events)))))))
+
 ;;; ---- observing: bendcord's watch, changes, status, active, faults ----
 
 (deftest "O1"

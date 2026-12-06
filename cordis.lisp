@@ -408,6 +408,13 @@ parks at an error must not hold the lock."
             (setf (op-done op) t)
             (changed rt)))))))
 
+(defun ensure-runner (rt)
+  "Start the runner if idle. Called with the runtime lock held."
+  (unless (runtime-runner rt)
+    (setf (runtime-runner rt)
+          (sc:spawn (lambda () (run-ops rt)) :scope (runtime-scope rt) :restarts nil
+                                             :name "cordis operations"))))
+
 (defun operate (rt fn &key abandon)
   "Run FN as one operation of the runtime, after the ones queued before it, and
 return its values once it is done, or parked. In the runner's own thread, FN is
@@ -419,10 +426,7 @@ behind it run, and once it is done it signals COMPONENT-ABANDONED."
       (let ((op (make-op :fn fn :abandon abandon)))
         (locked (rt)
           (setf (runtime-ops rt) (append (runtime-ops rt) (list op)))
-          (unless (runtime-runner rt)
-            (setf (runtime-runner rt)
-                  (sc:spawn (lambda () (run-ops rt)) :scope (runtime-scope rt) :restarts nil
-                                                     :name "cordis operations"))))
+          (ensure-runner rt))
         (wait-until rt (lambda () (or (op-done op) (runner-parked-p rt))))
         ;; an operation that has not begun when one is parked is refused: it leaves the queue
         (checked (rt)
@@ -568,10 +572,11 @@ and is run when that fiber stops. Returns a function that undoes it now, once."
     (wrote rt key)
     (pushnew key (runtime-dirty rt) :test #'equal)))
 
-(defun provide (key value)
-  "Set KEY to VALUE. A component sets only keys it declares, and must set each
-before its apply returns; set again once it is active, the fibers that read the
-key restart. The root sets only the keys the runtime was started with. Returns VALUE."
+(defun provide (key value &key (wait t))
+  "Set KEY to VALUE. A component sets only keys it declares and must set each
+before its apply returns. Once it is active, setting a key restarts its readers.
+WAIT nil lets a component publish without waiting for those restarts. The root
+always sets its declared keys through a serialized operation. Returns VALUE."
   (let* ((rt (runtime)) (fiber (here rt)))
     (if (root-p rt fiber)
         (operate rt (lambda () (root-set rt key value)))
@@ -586,9 +591,11 @@ key restart. The root sets only the keys the runtime was started with. Returns V
                   ;; while it activates, nothing that reads the key has started: nothing restarts
                   (when (fiber-active fiber)
                     (pushnew key (runtime-dirty rt) :test #'equal)
+                    ;; The runner checks dirty keys before retiring under this same lock.
+                    (unless wait (ensure-runner rt))
                     t))))
           ;; outside an operation, the consumers are settled before this returns, unless one is parked
-          (when (and active (not *op*))
+          (when (and wait active (not *op*))
             (handler-case (operate rt (lambda () nil))
               (component-parked () nil)))))
     value))
