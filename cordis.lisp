@@ -193,32 +193,6 @@
       (setf (gethash hook (chains-hooks c))
             (cl-cordis.core.hooks:rejoin (and (member hook hooks :test #'equal) t) n (chains-of c hook))))))
 
-(defun chains-positions (rt c id hooks)
-  "For each hook, remember the fibers before ID, or NIL if ID is absent."
-  (let ((n (chains-nat c id)))
-    (loop for hook in hooks for chain = (chains-of c hook)
-          for index = (cl-cordis.core.hooks:index n chain)
-          collect (cons hook
-                        (when (cl-cordis.base:bend-some-p index)
-                          (let ((before (make-hash-table)))
-                            (loop repeat (cl-cordis.base:bend-some-value index)
-                                  for entry in chain for owner = (cl-cordis.core.hooks:entry-plugin entry)
-                                  do (setf (gethash owner before) (loaded-fiber rt (aref (chains-names c) owner))))
-                            before))))))
-
-(defun chains-restore (rt c id positions)
-  "Restore only ID, after its preceding fibers that still lead the chain."
-  (let ((n (chains-nat c id)))
-    (dolist (saved positions)
-      (let* ((hook (car saved)) (before (cdr saved)) (chain (chains-of c hook))
-             (at (if before
-                     (loop for entry in chain for owner = (cl-cordis.core.hooks:entry-plugin entry)
-                           for prior = (gethash owner before)
-                           while (and prior (eq prior (loaded-fiber rt (aref (chains-names c) owner))))
-                           count t)
-                     (cl-cordis.base:make-none))))
-        (setf (gethash hook (chains-hooks c)) (cl-cordis.core.hooks:restore at n chain))))))
-
 (defun chains-snapshot (c hook active-p)
   "The chain a call of HOOK starting now runs: the wrappers of the ids ACTIVE-P holds for, in their order (core remove)."
   (let* ((all (chains-of c hook)) (snap all))
@@ -944,10 +918,10 @@ are excluded."
      rt
      (lambda ()
        (let* ((old (fiber-component fiber)) (old-config (fiber-config fiber))
-              (old-error (fiber-error fiber)) (id (fiber-id fiber))
+              (old-error (fiber-error fiber)) (was-active (fiber-active fiber)) (id (fiber-id fiber))
               (chains (runtime-chains rt)) (hooks (mapcar #'car (component-wrap component)))
-              (changed-hooks (set-exclusive-or (mapcar #'car (component-wrap old)) hooks :test #'equal))
-              (positions nil))
+              (old-hooks (mapcar #'car (component-wrap old)))
+              (changed-hooks (set-exclusive-or old-hooks hooks :test #'equal)))
          (checked (rt)
            (unless (member fiber (runtime-loaded rt))
              (refuse 'cordis-error "~a is not an installed component" id))
@@ -967,19 +941,21 @@ are excluded."
                (refuse 'cordis-error "~a wraps a hook twice" id))))
          (stop-affected rt nil (list fiber) fiber)
          (locked (rt)
+           ;; Reserve old-only slots while the candidate runs. Chain readers
+           ;; only see wrappers declared by the current component.
            (when changed-hooks
-             (setf positions (chains-positions rt chains id changed-hooks))
-             (chains-rejoin chains id hooks))
+             (chains-rejoin chains id (union old-hooks hooks :test #'equal)))
            (setf (fiber-component fiber) component
                  (fiber-config fiber) (if config-p config old-config)
                  (fiber-error fiber) nil))
          (let ((*replacement-fiber* fiber))
            (reconcile rt))
-         (unless (fiber-active fiber)
-           (let ((failed (fiber-error fiber)))
+         (if (fiber-active fiber)
+             (locked (rt) (when changed-hooks (chains-rejoin chains id hooks)))
+             (let ((failed (fiber-error fiber)))
              ;; ACTIVATE has already undone a failed candidate's effects and saved its condition.
              (locked (rt)
-               (when positions (chains-restore rt chains id positions))
+               (when changed-hooks (chains-rejoin chains id old-hooks))
                (setf (fiber-component fiber) old
                      (fiber-config fiber) old-config
                      (fiber-error fiber) old-error))
@@ -988,7 +964,10 @@ are excluded."
              (let ((rollback-error (fiber-error fiber)))
                (when (and rollback-error (not (eq rollback-error old-error)))
                  (fail 'component-abandoned "~a replacement failed: ~a; restoring the previous component failed: ~a"
-                       id (or failed "missing injected keys") rollback-error)))
+                       id (or failed "missing injected keys") rollback-error))
+               (when (and (null rollback-error) was-active (not (fiber-active fiber)))
+                 (fail 'component-abandoned "~a replacement failed: ~a; restoring the previous component is blocked: ~s"
+                       id (or failed "missing injected keys") (cdr (assoc id (blocked) :test #'equal)))))
              (unless failed
                (fail 'cordis-error "~a cannot activate its replacement: missing injected keys" id))))
          fiber))
@@ -1410,6 +1389,9 @@ base of its chain. Declaring it again replaces the default."
 (defun loaded-fiber (rt id)
   (locked (rt) (find id (runtime-loaded rt) :key #'fiber-id :test #'equal)))
 
+(defun fiber-wrapper (fiber hook)
+  (and fiber (cdr (assoc hook (component-wrap (fiber-component fiber)) :test #'equal))))
+
 (defun chain (hook input)
   "Run the hook HOOK on INPUT: the chain of its wrappers over its default. Its value."
   (let* ((rt (runtime))
@@ -1417,7 +1399,7 @@ base of its chain. Declaring it again replaces the default."
          (default (hook-default rt hook))
          (snap (locked (rt)
                  (chains-snapshot (runtime-chains rt) hook
-                                  (lambda (id) (let ((f (loaded-fiber rt id))) (and f (fiber-active f))))))))
+                                  (lambda (id) (let ((f (loaded-fiber rt id))) (and f (fiber-active f) (fiber-wrapper f hook))))))))
     (run-link rt hook snap (locked (rt) (chains-step (runtime-chains rt) snap 0)) 0 input caller default)))
 
 (defun run-link (rt hook snap link position input caller default)
@@ -1427,7 +1409,7 @@ base of its chain. Declaring it again replaces the default."
       (let* ((id (second link))
              (fiber (loaded-fiber rt id))
 
-             (wrapper (and fiber (cdr (assoc hook (component-wrap (fiber-component fiber)) :test #'equal))))
+             (wrapper (fiber-wrapper fiber hook))
              (token (and wrapper (locked (rt) (chains-open (runtime-chains rt) id snap position)))))
 
         (unless token (fail 'cordis-error "~a, which wraps ~s, is not active" id hook))
@@ -1468,7 +1450,8 @@ base of its chain. Declaring it again replaces the default."
         (loop for e in (chains-of c hook)
               for id = (aref (chains-names c) (cl-cordis.core.hooks:entry-plugin e))
               for f = (loaded-fiber rt id)
-              collect (list id (if f (fiber-state f) :inactive)))))))
+              when (or (null f) (fiber-wrapper f hook))
+                collect (list id (if f (fiber-state f) :inactive)))))))
 
 ;;; ---- the configuration ----
 ;;; The entries are what the system is meant to hold. APPLY-CONFIG moves the

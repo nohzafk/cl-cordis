@@ -1220,6 +1220,55 @@
           (and (null (cordis:find-fiber "neighbor")) (equal (events) '(:old :new)))
           (format nil "events ~s" (events))))))
 
+(deftest "S7A-4.3-replace-after-rejoin"
+  (with-runtime ()
+    (hook-h)
+    (let* ((before (cordis:make-component :name "before" :wrap (list (cons "h" (wrapper "before")))))
+           (spec (list :id "before" :component before :config 0)))
+      (cordis:apply-config (list spec))
+      (let* ((prior (cordis:find-fiber "before"))
+             (kept (cordis:use (cordis:make-component :name "kept" :wrap (list (cons "h" (wrapper "kept"))))))
+             (svc (cordis:use (cordis:make-component :name "svc" :wrap (list (cons "h" (wrapper "old"))))))
+             (during nil)
+             (candidate (comp "candidate" :apply (apply-of
+                                                   (cordis:apply-config (list (list :id "before" :component before :config 1)))
+                                                   (setf during (mapcar #'first (cordis:chain-of "h")))
+                                                   (error "candidate failed"))))
+             (failure (handler-case (cordis:replace-component svc candidate)
+                        (cordis:component-abandoned (e) e)))
+             (order (mapcar #'first (cordis:chain-of "h"))))
+        (ok "S7A-4.3-replace-after-rejoin a reconfigured predecessor keeps its place and a reserved old-only wrapper stays hidden"
+            (and failure (not (eq (cordis:find-fiber "before") prior)) (eq kept (cordis:find-fiber "kept"))
+                 (equal during '("before" "kept")) (equal order '("before" "kept" "svc")))
+            (format nil "during ~s; after ~s" during order))))))
+
+(deftest "S7A-4.3-replace-hidden-hook"
+  (with-runtime ()
+    (hook-h)
+    (let* ((old (cordis:make-component :name "svc" :provide '(:k) :wrap (list (cons "h" (wrapper "old")))
+                                       :apply (apply-of (cordis:provide :k :old))))
+           (new (comp "svc" :provide '(:k) :apply (apply-of (cordis:provide :k :new))))
+           (svc (cordis:use old))
+           (observed nil)
+           (reader (cordis:use (comp "reader" :inject '(:k) :apply (apply-of (setf observed (cordis:chain "h" "x")))))))
+      (cordis:replace-component svc new)
+      (ok "S7A-4.3-replace-hidden-hook a dependent starting on the candidate cannot invoke a reserved old-only wrapper"
+          (and (eq (cordis:fiber-state reader) :active) (equal observed (cordis:chain "h" "x"))
+               (not (search "old" observed)))
+          (format nil "observed ~s; reader ~s" observed (cordis:fiber-state reader))))))
+
+(deftest "S7A-4.3-replace-rollback-blocked"
+  (with-runtime ()
+    (let* ((source (cordis:use (comp "source" :provide '(:old-key) :apply (apply-of (cordis:provide :old-key 1)))))
+           (svc (cordis:use (comp "svc" :inject '(:old-key))))
+           (candidate (comp "candidate" :apply (apply-of (cordis:retire source) (error "candidate failed"))))
+           (failure (handler-case (cordis:replace-component svc candidate)
+                      (cordis:component-abandoned (e) (princ-to-string e)))))
+      (ok "S7A-4.3-replace-rollback-blocked report what prevents the old component from recovering without reviving a retired provider"
+          (and failure (search "candidate failed" failure) (search "OLD-KEY" failure :test #'char-equal)
+               (eq (cordis:status "svc") :blocked) (null (cordis:find-fiber "source")) (null (cordis:parked)))
+          (format nil "failure ~s; blocked ~s" failure (cordis:blocked))))))
+
 (deftest "S7A-4.3-replace-hook-admission"
   (with-runtime ()
     (hook-h)

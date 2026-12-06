@@ -138,9 +138,18 @@ mutant "rebuild does not pass on that it abandons" \
     fiber))" \
   ":abandon nil)
     fiber))"
-mutant "replacement ignores preceding wrappers during rollback" \
-  "count t)" \
-  "count nil)"
+mutant "replacement drops old-only wrapper slots before the candidate commits" \
+  "(chains-rejoin chains id (union old-hooks hooks :test #'equal))" \
+  "(chains-rejoin chains id hooks)"
+mutant "replacement exposes reserved wrapper slots to chain observers" \
+  "when (or (null f) (fiber-wrapper f hook))" \
+  "when t"
+mutant "replacement invokes reserved old-only wrapper slots" \
+  "(and f (fiber-active f) (fiber-wrapper f hook))" \
+  "(and f (fiber-active f))"
+mutant "replacement hides the reason the old component is blocked" \
+  "(when (and (null rollback-error) was-active (not (fiber-active fiber)))" \
+  "(when nil"
 mutant "replacement drops the old apply failure from the report" \
   "(when (and rollback-error (not (eq rollback-error old-error)))" \
   "(when nil"
