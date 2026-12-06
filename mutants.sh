@@ -89,6 +89,13 @@ mutant "what a fiber read is gone before its inverses run" \
     (undo-ledger rt fiber)
     (drop-bindings rt fiber)
     ;; every key"
+mutant "scoped undo can remove another owner's definition (D4)" \
+  '(or (eq root owner) (member root (ancestors owner)))' \
+  'owner'
+mutant "scoped undo ignores descendant definitions (D4)" \
+  '(or (eq root owner) (member root (ancestors owner)))' \
+  '(eq root owner)'
+
 mutant "a stopping owner reenters the activation plan (D1)" \
   '(*suspended-fibers* (cons fiber *suspended-fibers*))' \
   '(*suspended-fibers* *suspended-fibers*)'

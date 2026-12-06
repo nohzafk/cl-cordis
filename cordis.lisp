@@ -49,7 +49,7 @@
            #:fiber-id #:fiber-uid #:fiber-state #:fiber-error #:fiber-failures #:fiber-config #:fiber-parent
            #:settle #:await #:parked #:respond #:parked-report
            #:*fiber* #:in-fiber #:effect #:revertible #:provide #:inject #:value #:config #:thread
-           #:eval-form #:bind-function #:load-text #:definition-source #:undo-definition #:definitions
+           #:eval-form #:bind-function #:load-text #:definition-source #:undo-definition #:undo-definition-in #:definitions
            #:file-component #:apply-config #:amend-entry #:entries
            #:image #:image-lines #:image-diff
            #:cordis-error #:undeclared-access #:inactive-access #:provision-conflict #:not-root #:duplicate-id
@@ -1281,6 +1281,18 @@ other form is evaluated as it is, and what it changes is not recorded."
 (defun undo-definition (name &optional (kind :function))
   "Take out the newest definition a fiber made of NAME. True when there was one."
   (let ((layer (top-layer name kind)))
+    (and layer (funcall (layer-dispose layer)))))
+
+(defun undo-definition-in (root name &optional (kind :function))
+  "Take out the newest definition of NAME held by ROOT or one of its descendants.
+False if none is held there. A newer definition outside ROOT stays in effect."
+  (check-type root fiber)
+  (let* ((rt (runtime))
+         (layer (locked (rt)
+                  (find-if (lambda (layer)
+                             (let ((owner (layer-fiber layer)))
+                               (or (eq root owner) (member root (ancestors owner)))))
+                           (cdr (gethash (list kind name) (runtime-places rt)))))))
     (and layer (funcall (layer-dispose layer)))))
 
 (defun definitions ()

@@ -893,6 +893,30 @@
                    (null (cordis:definitions)))
               (format nil "~s ~a; ~s" first-order back (reverse seen))))))))
 
+(deftest "D4"
+  (with-runtime ()
+    (let* ((name 'cordis-sandbox::greet) (original (fdefinition name))
+           (a (cordis:use (comp "a")))
+           (b (cordis:use (comp "b"))))
+      (cordis:settle)
+      (let ((a-child (cordis:in-fiber (a) (cordis:use (comp "a-child"))))
+            (b-child (cordis:in-fiber (b) (cordis:use (comp "b-child")))))
+        (cordis:settle)
+        (loop for (fiber value) in (list (list a :a) (list b :b) (list a-child :a-child) (list b-child :b-child))
+              do (cordis:in-fiber (fiber) (cordis:eval-form `(defun ,name () ,value))))
+        (ok "D4 scoped undo takes the newest descendant layer without changing a newer foreign definition"
+          (and (eq :b-child (sandbox-call "greet")) (cordis:undo-definition-in a name)
+               (eq :b-child (sandbox-call "greet"))
+               (equal '("b-child" "b" "a") (mapcar #'second (cordis:definitions)))))
+        (ok "D4 scoped undo includes the root, then refuses to take a foreign layer"
+          (and (cordis:undo-definition-in a name)
+               (not (cordis:undo-definition-in a name)) (eq :b-child (sandbox-call "greet"))))
+        (cordis:retire a-child)
+        (ok "D4 undo of the visible layer restores the next layer, and retirement restores the original"
+          (and (cordis:undo-definition-in b-child name) (eq :b (sandbox-call "greet"))
+               (progn (cordis:retire b) (eq original (fdefinition name)))
+               (not (cordis:definitions))))))))
+
 (deftest "D3"
   (with-runtime ()
     (let* ((take-out nil)
