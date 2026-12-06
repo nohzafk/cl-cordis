@@ -193,6 +193,19 @@
       (setf (gethash hook (chains-hooks c))
             (cl-cordis.core.hooks:rejoin (and (member hook hooks :test #'equal) t) n (chains-of c hook))))))
 
+(defun chains-positions (c id hooks)
+  "The positions of ID on HOOKS, including its absence (core index)."
+  (let ((n (chains-nat c id)))
+    (loop for hook in hooks collect (cons hook (cl-cordis.core.hooks:index n (chains-of c hook))))))
+
+(defun chains-restore (c id positions)
+  "Put only ID back at its saved POSITIONS (core restore)."
+  (let ((n (chains-nat c id)))
+    (dolist (saved positions)
+      (let ((hook (car saved)))
+        (setf (gethash hook (chains-hooks c))
+              (cl-cordis.core.hooks:restore (cdr saved) n (chains-of c hook)))))))
+
 (defun chains-snapshot (c hook active-p)
   "The chain a call of HOOK starting now runs: the wrappers of the ids ACTIVE-P holds for, in their order (core remove)."
   (let* ((all (chains-of c hook)) (snap all))
@@ -899,32 +912,44 @@ signals COMPONENT-ABANDONED once the operation is done (OPERATE)."
 
 (defun replace-component (fiber component &key (config nil config-p))
   "Replace a root USE's component, keeping FIBER and its id. By default keep its
-config. If the candidate's apply fails, undo it, restore the old component and
-signal COMPONENT-ABANDONED without parking. The candidate must be able to
-activate in this operation. Hook wrappers and APPLY-CONFIG entries are excluded."
+config. Shared hook wrappers keep their places, new ones append, and dropped
+ones leave. If the candidate's apply fails, undo it, restore the old component,
+config and wrapper positions, and signal COMPONENT-ABANDONED without parking.
+The candidate must be able to activate in this operation. APPLY-CONFIG entries
+are excluded."
   (when *op* (fail 'cordis-error "replacement must be a separate operation"))
   (let ((rt (runtime)))
     (operate
      rt
      (lambda ()
-       (let ((old (fiber-component fiber)) (old-config (fiber-config fiber))
-             (old-error (fiber-error fiber)) (id (fiber-id fiber)))
+       (let* ((old (fiber-component fiber)) (old-config (fiber-config fiber))
+              (old-error (fiber-error fiber)) (id (fiber-id fiber))
+              (chains (runtime-chains rt)) (hooks (mapcar #'car (component-wrap component)))
+              (changed-hooks (set-exclusive-or (mapcar #'car (component-wrap old)) hooks :test #'equal))
+              (positions nil))
          (checked (rt)
            (unless (and (eq (fiber-parent fiber) (runtime-root rt))
                         (member fiber (runtime-loaded rt)))
              (refuse 'cordis-error "~a is not an installed root component" id))
-           (when (or (component-wrap old) (component-wrap component)
-                     (find fiber (runtime-entries rt) :key #'entry-fiber))
-             (refuse 'cordis-error "~a has hook wrappers or is managed by apply-config" id))
+           (when (find fiber (runtime-entries rt) :key #'entry-fiber)
+             (refuse 'cordis-error "~a is managed by apply-config" id))
            (let ((err (core-check (runtime-root-keys rt)
                                   (loop for f in (runtime-loaded rt)
                                         collect (if (eq f fiber)
                                                     (list id (component-inject component) (component-provide component))
                                                     (comp-of f (fiber-id f)))))))
              (when err
-               (refuse 'provision-conflict "~a cannot replace its component: ~s is provided twice" id (second err)))))
+               (refuse 'provision-conflict "~a cannot replace its component: ~s is provided twice" id (second err))))
+           (when hooks
+             (let ((unknown (core-missing hooks (loop for h being the hash-keys of (runtime-hooks rt) collect h))))
+               (when unknown (refuse 'unknown-hook "~a wraps ~s, which is no hook" id unknown)))
+             (unless (chains-admits chains id hooks t)
+               (refuse 'cordis-error "~a wraps a hook twice" id))))
          (stop-affected rt nil (list fiber))
          (locked (rt)
+           (when changed-hooks
+             (setf positions (chains-positions chains id changed-hooks))
+             (chains-rejoin chains id hooks))
            (setf (fiber-component fiber) component
                  (fiber-config fiber) (if config-p config old-config)
                  (fiber-error fiber) nil))
@@ -933,6 +958,7 @@ activate in this operation. Hook wrappers and APPLY-CONFIG entries are excluded.
            (let ((failed (fiber-error fiber)))
              ;; ACTIVATE has already undone a failed candidate's effects and saved its condition.
              (locked (rt)
+               (when positions (chains-restore chains id positions))
                (setf (fiber-component fiber) old
                      (fiber-config fiber) old-config
                      (fiber-error fiber) old-error))
@@ -1280,10 +1306,11 @@ other form is evaluated as it is, and what it changes is not recorded."
 ;;; hook: the wrappers of the active fibers that wrap it, the first loaded
 ;;; outermost, over the default. The order and the calls are the core
 ;;; cordis/hooks' (bendcord's host.chain): a call runs the chain it found when
-;;; it started; a fiber's wrapper keeps its place when APPLY-CONFIG puts a new
-;;; version in; an inactive fiber is passed over; an INNER called after its call
-;;; has ended, or kept from an earlier activation of its fiber, signals
-;;; STALE-INNER. A wrapper runs as its fiber; the default as the caller.
+;;; it started; a fiber's wrapper keeps its place on a shared hook when
+;;; APPLY-CONFIG or REPLACE-COMPONENT puts a new version in; an inactive fiber
+;;; is passed over; an INNER called after its call has ended, or kept from
+;;; an earlier activation of its fiber, signals STALE-INNER. A wrapper runs as
+;;; its fiber; the default as the caller.
 
 (defun open-invocation (fiber-id)
   "Open an endpoint call on an empty snapshot at position zero.
