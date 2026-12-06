@@ -204,6 +204,81 @@
               (format nil "effect balance ~d -> ~d; fibers ~s; events ~s; faults ~s"
                       before balance (cordis:fibers) (events) (cordis:faults))))))))
 
+(deftest "S7A-726-stop-reentry"
+  (dolist (path '(:inverse :watcher))
+    (with-runtime ()
+      (let* ((balance 0) (applies 0) (applies-in-stop nil) (saw-clear nil)
+             (neighbor (cordis:use (comp "neighbor")))
+             (child-component (comp "child" :apply
+                                    (apply-of
+                                     (when (eq path :inverse)
+                                       (cordis:effect (lambda ()
+                                                        (lambda ()
+                                                          (cordis:retire neighbor)
+                                                          (setf applies-in-stop applies))))))))
+             (child nil)
+             (host (cordis:use (comp "host" :provide '(:host)
+                                     :apply (apply-of
+                                              (incf applies)
+                                              (cordis:provide :host t)
+                                              (cordis:revertible (incf balance) (decf balance))
+                                              (setf child (cordis:use child-component))))))
+             (old-child child)
+             (off (when (eq path :watcher)
+                    (cordis:watch (lambda (key)
+                                    (when (and (eq key :host) (not saw-clear))
+                                      ;; Registered after the initial apply: the first write is the clear.
+                                      (setf saw-clear t)
+                                      (cordis:retire neighbor)
+                                      (setf applies-in-stop applies)))))))
+        (unwind-protect (cordis:rebuild host) (when off (funcall off)))
+        (let ((at-return (list applies-in-stop applies balance (states host child) (cordis:faults)))
+              (correct-children (and (not (eq child old-child)) (equal (cordis:fibers) (list host child)))))
+          (cordis:retire host)
+          (ok (format nil "S7A-726-stop-reentry ~a can retire a neighbor without restarting the stopping host" path)
+              (and (equal at-return '(1 2 1 (:active :active) nil)) correct-children
+                   (zerop balance) (null (cordis:fibers)))
+              (format nil "at return ~s; after retire balance ~d, fibers ~s" at-return balance (cordis:fibers))))))))
+
+(deftest "S7A-726-apply-reentry"
+  (dolist (path '(:direct :nested))
+    (with-runtime ()
+      (let* ((attempts 0) (peer nil)
+             (dep (cordis:use (comp "dep" :provide '(:dep)
+                                    :apply (apply-of (undoable :dep) (cordis:provide :dep t)))))
+             (neighbor (cordis:use (comp "neighbor")))
+             (reader (cordis:use (comp "reader" :inject '(:k) :apply (apply-of (note (cordis:inject :k)))))))
+        (flet ((rebuild-dep ()
+                 (handler-case (progn (cordis:rebuild dep) (note :accepted))
+                   (cordis:cordis-error () (note :refused)))))
+          (let* ((provider (comp "provider" :inject '(:dep) :provide '(:k) :abandon-on-error t
+                                 :apply (apply-of
+                                          (if (= 1 (incf attempts))
+                                              (progn
+                                                (when (eq path :nested)
+                                                  ;; A newer dependent would stop before the still-applying provider.
+                                                  (cordis:in-fiber (nil)
+                                                    (setf peer (cordis:use (comp "peer" :inject '(:dep)
+                                                                                 :apply (apply-of (undoable :peer)))))
+                                                    (cordis:rebuild reader)
+                                                    (cordis:use (comp "inner" :apply (apply-of (rebuild-dep))))))
+                                                (cordis:retire neighbor)
+                                                (when (eq path :direct) (rebuild-dep))
+                                                (cordis:provide :k :pending)
+                                                (cordis:rebuild reader)
+                                                (error "provider apply failed"))
+                                              (cordis:provide :k :inner)))))
+                 (failure (handler-case (cordis:use provider)
+                            (cordis:component-abandoned (e) e)))
+                 (observed (list attempts (states dep (cordis:find-fiber "provider") reader) (events))))
+            (ok (format nil "S7A-726-apply-reentry ~a cascade cannot stop a fiber still applying" path)
+                (and (typep failure 'cordis:component-abandoned) (null (cordis:find-fiber "neighbor"))
+                     (equal observed (list 1 '(:active :failed :inactive)
+                                           (if peer '((:do :dep) (:do :peer) :refused) '((:do :dep) :refused))))
+                     (or (eq path :direct) (and peer (eq (cordis:fiber-state peer) :active)))
+                     (null (cordis:parked)))
+                (format nil "result ~a; observed ~s" failure observed))))))))
+
 ;;; ---- coeffects ----
 
 (defun db-component (url)
@@ -1382,6 +1457,26 @@
       (ok "S7A-4.3-replace-during-stop reentrant retirement during release does not activate the old component again"
           (and (null (cordis:find-fiber "neighbor")) (equal (events) '(:old :new)))
           (format nil "events ~s" (events))))))
+
+(deftest "S7A-4.3-replace-before-stop"
+  (with-runtime ()
+    (let* ((neighbor (cordis:use (comp "neighbor")))
+           (svc (cordis:use (comp "svc" :provide '(:k) :apply (apply-of (cordis:provide :k :old)))))
+           (late-component (comp "late" :inject '(:k) :apply (apply-of (note (cordis:inject :k)))))
+           (late nil))
+      (cordis:use (comp "dependent" :inject '(:k)
+                        :apply (apply-of
+                                 (cordis:effect
+                                  (lambda ()
+                                    (lambda ()
+                                      (unless late
+                                        (cordis:in-fiber (nil) (setf late (cordis:use late-component)))
+                                        (cordis:retire neighbor))))))))
+      (cordis:replace-component svc (comp "candidate" :provide '(:k) :apply (apply-of (cordis:provide :k :new))))
+      (ok "S7A-4.3-replace-before-stop a dependent's inverse cannot start new readers of the outgoing version"
+          (and late (eq (cordis:fiber-state late) :active) (null (cordis:find-fiber "neighbor"))
+               (equal (events) '(:new)))
+          (format nil "late reader saw ~s" (events))))))
 
 (deftest "S7A-4.3-replace-after-rejoin"
   (with-runtime ()

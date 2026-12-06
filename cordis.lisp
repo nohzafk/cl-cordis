@@ -332,6 +332,7 @@ or (:stale); nil when ID never activated."
 (defvar *fiber* nil "The fiber this thread acts for; nil is the root.")
 (defvar *op* nil "The current operation or :SETTLE on the runner thread; nil on other threads.")
 (defvar *in-apply* nil "The fiber whose apply is running; nil outside an apply.")
+(defvar *applying-fibers* '() "Fibers with an apply on the runner's stack, innermost first.")
 (defvar *abandon* nil "The operation that runs, when it gives up a failing apply rather than park (OPERATE :abandon); else nil.")
 
 (defmacro locked ((rt) &body body)
@@ -534,20 +535,23 @@ with it, and each child stops here. The entries, and the inverses by value."
           (handler-case (let ((*fiber* owner)) (funcall thunk))
             (error (e) (note-failure rt owner e))))))))
 
+(defvar *suspended-fibers* '() "Owners excluded from reentrant activation planning while they stop, leave or are replaced.")
+
 (defun stop-fiber (rt fiber)
   "Stop FIBER: it is no longer live, its inverses run, and what it provided is cleared."
-  (locked (rt)
-    (setf (fiber-live fiber) nil
-          (fiber-active fiber) nil
-          (runtime-live rt) (remove fiber (runtime-live rt))))
-  (undo-ledger rt fiber)
-  (drop-bindings rt fiber)
-  ;; every key it declares is cleared, one it never set too
-  (dolist (key (component-provide (fiber-component fiber))) (wrote rt key))
-  ;; what the fiber read stays readable until its last inverse has run
-  (locked (rt)
-    (setf (fiber-committed fiber) '())
-    (changed rt)))
+  (let ((*suspended-fibers* (cons fiber *suspended-fibers*)))
+    (locked (rt)
+      (setf (fiber-live fiber) nil
+            (fiber-active fiber) nil
+            (runtime-live rt) (remove fiber (runtime-live rt))))
+    (undo-ledger rt fiber)
+    (drop-bindings rt fiber)
+    ;; every key it declares is cleared, one it never set too
+    (dolist (key (component-provide (fiber-component fiber))) (wrote rt key))
+    ;; what the fiber read stays readable until its last inverse has run
+    (locked (rt)
+      (setf (fiber-committed fiber) '())
+      (changed rt))))
 
 ;;; ---- effects ----
 
@@ -759,7 +763,8 @@ and calls the apply again."
       (commit)
       (let* ((failure nil)
              (outcome
-              (let ((*fiber* fiber) (*in-apply* fiber))
+              (let ((*fiber* fiber) (*in-apply* fiber)
+                    (*applying-fibers* (cons fiber *applying-fibers*)))
                 (loop
                   (restart-case
                       (handler-bind ((error (lambda (c)
@@ -821,7 +826,6 @@ the descendants of all of them, with the keys they provide dirty in turn."
               leaving (union leaving kids))))))
 
 (defvar *replacement-fiber* nil "The fiber a replacement operation owns until it commits or rolls back.")
-(defvar *suspended-fibers* '() "Fibers excluded from reentrant planning while they leave or are replaced.")
 
 (defun next-to-activate (rt)
   "The first fiber of the core plan's order that is not live, or nil."
@@ -838,12 +842,16 @@ the descendants of all of them, with the keys they provide dirty in turn."
 
 (defun stop-affected (rt keys leaving &optional replacement)
   (let* ((live (locked (rt) (copy-list (runtime-live rt))))
-         (stop (cascade-set rt live keys leaving)))
+         (stop (cascade-set rt live keys leaving))
+         (applying (find-if (lambda (f) (member f stop)) *applying-fibers*)))
     ;; The runner's dirty-key pass may restart the replacement. Explicit
     ;; lifecycle calls from its callbacks still cannot stop it or its host.
     (when (and *replacement-fiber* leaving
                (or (member *replacement-fiber* stop) (intersection (ancestors *replacement-fiber*) stop)))
       (fail 'cordis-error "~{~a~^, ~} cannot stop during replacement of ~a" (mapcar #'fiber-id stop) (fiber-id *replacement-fiber*)))
+    ;; Check the entire cascade before running any inverse.
+    (when applying
+      (fail 'cordis-error "~a cannot stop while its apply is running" (fiber-id applying)))
     (let ((*replacement-fiber* (or replacement *replacement-fiber*))
           (*suspended-fibers* (if replacement (cons replacement *suspended-fibers*) *suspended-fibers*)))
       (dolist (f (reverse live))

@@ -83,12 +83,18 @@ mutant "a child's ledger is not undone with its parent's" \
   "(list :e n)"
 mutant "what a fiber read is gone before its inverses run" \
   "(undo-ledger rt fiber)
-  (drop-bindings rt fiber)
-  ;; every key" \
+    (drop-bindings rt fiber)
+    ;; every key" \
   "(setf (fiber-committed fiber) '())
-  (undo-ledger rt fiber)
-  (drop-bindings rt fiber)
-  ;; every key"
+    (undo-ledger rt fiber)
+    (drop-bindings rt fiber)
+    ;; every key"
+mutant "a stopping owner reenters the activation plan (D1)" \
+  '(*suspended-fibers* (cons fiber *suspended-fibers*))' \
+  '(*suspended-fibers* *suspended-fibers*)'
+mutant "a reentrant cascade checks only the innermost apply (D2)" \
+  '(find-if (lambda (f) (member f stop)) *applying-fibers*)' \
+  '(find *in-apply* stop)'
 mutant "the cascade is not asked: nothing that reads a key restarts" \
   "(set (union (core-cascade (mapcar #'comp-of live) keys) leaving))" \
   "(set leaving)"
@@ -173,7 +179,7 @@ mutant "replacement misses its candidate-dirty cascade" \
 mutant "replacement lets its candidate stop the host" \
   "(when (and *replacement-fiber*" \
   "(when (and nil *replacement-fiber*"
-mutant "replacement lets reentrant planning restart the stopping version" \
+mutant "reentrant planning reads the presuspended replacement" \
   '(*suspended-fibers* (if replacement (cons replacement *suspended-fibers*) *suspended-fibers*))' \
   '(*suspended-fibers* *suspended-fibers*)'
 mutant "replacement lets a reentrant consumer see an uncommitted key" \
@@ -349,10 +355,10 @@ mutant "a stop tells the watchers nothing of the keys it clears" \
   "nil"
 mutant "a stop tells the watchers of its keys before they are cleared" \
   "(drop-bindings rt fiber)
-  ;; every key it declares is cleared, one it never set too
-  (dolist (key (component-provide (fiber-component fiber))) (wrote rt key))" \
+    ;; every key it declares is cleared, one it never set too
+    (dolist (key (component-provide (fiber-component fiber))) (wrote rt key))" \
   "(dolist (key (component-provide (fiber-component fiber))) (wrote rt key))
-  (drop-bindings rt fiber)"
+    (drop-bindings rt fiber)"
 mutant "a stop tells the watchers of its keys newest first" \
   "(dolist (key (component-provide (fiber-component fiber))) (wrote rt key))" \
   "(dolist (key (reverse (component-provide (fiber-component fiber)))) (wrote rt key))"
