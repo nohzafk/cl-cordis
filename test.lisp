@@ -953,6 +953,32 @@
     (ok "RF6 a reporter cannot start a runner on its closed runtime"
         (handler-case (null (funcall report "already closed")) (error () nil)))))
 
+(deftest "RF7"
+  (with-runtime ()
+    (let* ((report nil) (seen nil)
+           (db (cordis:use (comp "db" :provide '(:db)
+                                 :apply (apply-of (setf report (cordis:failure-reporter))
+                                                  (cordis:provide :db t)))))
+           (app (cordis:use (comp "app" :inject '(:db) :provide '(:app)
+                                  :apply (apply-of (cordis:provide :app t))))))
+      (let ((unwatch-error (cordis:watch (lambda (key) (when (eq key :app) (error "watch failed")))))
+            (unwatch-seen (cordis:watch (lambda (key) (push key seen)))))
+        (unwind-protect
+             (progn
+               (funcall report "db lost")
+               (cordis:settle)
+               (ok "RF7 a throwing observer neither aborts the failure cascade nor hides the clear from later observers"
+                   (and (equal (multiple-value-list (cordis:status "db")) '(:failed "db lost"))
+                        (equal (states db app) '(:failed :inactive))
+                        (null (cordis:active))
+                        (not (nth-value 1 (cordis:value :db)))
+                        (equal (reverse seen) '(:app :db))
+                        (equal (cordis:faults) '(("app" . "watch failed"))))
+                   (format nil "states ~s; active ~s; notifications ~s; faults ~s"
+                           (states db app) (cordis:active) (reverse seen) (cordis:faults))))
+          (funcall unwatch-seen)
+          (funcall unwatch-error))))))
+
 (deftest "R1"
   (with-runtime ()
     (let* ((n 0)

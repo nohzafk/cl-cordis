@@ -364,6 +364,10 @@ mutant "a file component's wrappers are not read from its header" \
   ""
 
 # ---- observing ----
+mutant "an observer error aborts key clearing" \
+  "(handler-case (funcall (cdr w) key)
+            (error (e) (note-failure rt clearing e)))" \
+  "(funcall (cdr w) key)"
 mutant "a component's set tells no watcher" \
   "(setf (gethash key (runtime-store rt)) (make-binding :key key :value value :fiber fiber))
                   (wrote rt key)" \
@@ -373,17 +377,17 @@ mutant "the root's set tells no watcher" \
     (wrote rt key)" \
   "(make-binding :key key :value value :fiber (runtime-root rt)))"
 mutant "a stop tells the watchers nothing of the keys it clears" \
-  "(dolist (key (component-provide (fiber-component fiber))) (wrote rt key))" \
+  "(dolist (key (component-provide (fiber-component fiber))) (wrote rt key fiber))" \
   "nil"
 mutant "a stop tells the watchers of its keys before they are cleared" \
   "(drop-bindings rt fiber)
     ;; every key it declares is cleared, one it never set too
-    (dolist (key (component-provide (fiber-component fiber))) (wrote rt key))" \
-  "(dolist (key (component-provide (fiber-component fiber))) (wrote rt key))
+    (dolist (key (component-provide (fiber-component fiber))) (wrote rt key fiber))" \
+  "(dolist (key (component-provide (fiber-component fiber))) (wrote rt key fiber))
     (drop-bindings rt fiber)"
 mutant "a stop tells the watchers of its keys newest first" \
-  "(dolist (key (component-provide (fiber-component fiber))) (wrote rt key))" \
-  "(dolist (key (reverse (component-provide (fiber-component fiber)))) (wrote rt key))"
+  "(dolist (key (component-provide (fiber-component fiber))) (wrote rt key fiber))" \
+  "(dolist (key (reverse (component-provide (fiber-component fiber)))) (wrote rt key fiber))"
 mutant "removing a watcher removes every registration of its listener" \
   "(remove own (runtime-watchers rt) :test #'eq)" \
   "(remove (cdr own) (runtime-watchers rt) :key #'cdr)"

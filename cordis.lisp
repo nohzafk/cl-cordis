@@ -475,10 +475,14 @@ is the fiber it loaded."
       (push text (fiber-failures fiber))
       (push (cons (fiber-id fiber) text) (runtime-faults rt)))))
 
-(defun wrote (rt key)
-  "KEY was written: set, or cleared when what provides it stopped. Tell the watchers, oldest first, inside the write."
+(defun wrote (rt key &optional clearing)
+  "Tell watchers inside the write, oldest first. On a clear, record observer errors on the component that stopped."
   (locked (rt)
-    (dolist (w (runtime-watchers rt)) (funcall (cdr w) key))))
+    (dolist (w (runtime-watchers rt))
+      (if clearing
+          (handler-case (funcall (cdr w) key)
+            (error (e) (note-failure rt clearing e)))
+          (funcall (cdr w) key)))))
 
 (defun drop-bindings (rt fiber)
   (locked (rt)
@@ -550,7 +554,7 @@ with it, and each child stops here. The entries, and the inverses by value."
     (undo-ledger rt fiber)
     (drop-bindings rt fiber)
     ;; every key it declares is cleared, one it never set too
-    (dolist (key (component-provide (fiber-component fiber))) (wrote rt key))
+    (dolist (key (component-provide (fiber-component fiber))) (wrote rt key fiber))
     ;; what the fiber read stays readable until its last inverse has run
     (locked (rt)
       (setf (fiber-committed fiber) '())
@@ -1109,8 +1113,8 @@ as a second value, why; else :blocked, which it also is while it activates."
             when (and (fiber-active fiber) (not (root-p rt fiber))) collect (fiber-id fiber)))))
 
 (defun faults ()
-  "Every inverse that failed while its component stopped, as (id . text), oldest
-first. The other inverses still ran."
+  "Errors from inverses and key-clear watchers while components stopped,
+as (id . text), oldest first. Other inverses and watchers still ran."
   (let ((rt (runtime))) (locked (rt) (reverse (runtime-faults rt)))))
 
 (defun idle-p (rt)
