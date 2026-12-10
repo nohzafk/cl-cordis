@@ -204,6 +204,24 @@ mutant "reentrant planning reads the presuspended replacement" \
 mutant "replacement lets a reentrant consumer see an uncommitted key" \
   "(and (fiber-live f) (not (fiber-active f)))))" \
   "nil))"
+mutant "a successful entry replacement does not record the new component" \
+  "(setf (first (entry-print entry))
+                       (or (component-fingerprint component) component))" \
+  "(setf (first (entry-print entry)) old)"
+mutant "a successful entry replacement does not record the new config" \
+  "(when config-p (setf (second (entry-print entry)) config))" \
+  "nil"
+mutant "an entry replacement without :config records no config" \
+  "(when config-p (setf (second (entry-print entry)) config))" \
+  "(setf (second (entry-print entry)) config)"
+mutant "a failed entry replacement records the candidate in the entry" \
+  "(setf (fiber-component fiber) old
+                     (fiber-config fiber) old-config
+                     (fiber-error fiber) old-error))" \
+  "(setf (fiber-component fiber) old
+                     (fiber-config fiber) old-config
+                     (fiber-error fiber) old-error)
+               (when entry (setf (first (entry-print entry)) (or (component-fingerprint component) component))))"
 mutant "a key is set without being declared" \
   "(unless (member key (component-provide (fiber-component fiber)) :test #'equal)
                     (refuse 'undeclared-access" \

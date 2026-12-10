@@ -141,6 +141,7 @@ git cl-cordis https://github.com/nohzafk/cl-cordis.git
 | `(cordis:start &key root)` / `(cordis:stop)` / `(cordis:running-p)` | Start the runtime (with root keys `((key value) ...)`); unwind all fibers newest first and stop; check status. |
 | `(cordis:make-component :name :inject :provide :apply :wrap :metadata)` | Construct a component descriptor. |
 | `(cordis:use comp &key config id intercept)` / `(cordis:retire fiber)` | Load a fiber under the current fiber (or root); remove it permanently, stopping readers first. |
+| `(cordis:replace-component fiber component &key config)` | Swap in a new component on the same fiber, rolling back to the old one (and signalling `component-abandoned`) if the new one fails. On a fiber an `apply-config` entry manages, success also records the new component (and config, when given) in the entry, so `apply-config` with the new spec leaves it alone; failure leaves the entry unchanged. |
 | `(cordis:rebuild fiber &key abandon)` / `(cordis:revive fiber)` | Stop and re-activate a fiber (with readers), with `:abandon t` giving up a failing apply rather than parking it; allow a failed fiber to activate again. |
 | `(cordis:effect callback)` / `(cordis:revertible action undo...)` | Register a reversible effect whose inverse runs when the owning fiber stops (or when the returned undo thunk is called). |
 | `(cordis:provide key value &key wait)` / `(cordis:inject key)` / `(cordis:value key)` | Provide a declared key; read an injected key; peek at an active key's value `(values val present-p)`. |

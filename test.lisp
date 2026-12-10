@@ -651,6 +651,56 @@
                (eq (cordis:value :k) :new)
                (equal (nthcdr 5 (events)) '((:undo :old) (:do :new))))))))
 
+(deftest "S7A-4.3-replace-entry"
+  (with-runtime ()
+    (let* ((old (comp "svc" :provide '(:k)
+                       :apply (apply-of (cordis:provide :k config) (undoable :old))))
+           (candidate (comp "svc" :provide '(:k)
+                            :apply (apply-of (cordis:provide :k config) (undoable :new)
+                                             (when (eq config :bad) (error "candidate failed")))))
+           (loaded (cordis:apply-config (list (list :id "svc" :component old :config :old))))
+           (svc (cordis:find-fiber "svc"))
+           (failure (handler-case (cordis:replace-component svc candidate :config :bad)
+                      (cordis:component-abandoned (e) (princ-to-string e))))
+           (failed-value (cordis:value :k)) (failed-same-fiber (cordis:find-fiber "svc"))
+           (failed-state (cordis:fiber-state svc)) (failed-parked (cordis:parked))
+           (same-after-failure (cordis:apply-config (list (list :id "svc" :component old :config :old))))
+           (replaced (cordis:replace-component svc candidate :config :new))
+           (success-value (cordis:value :k)) (success-same-fiber (cordis:find-fiber "svc"))
+           (success-state (cordis:fiber-state svc))
+           (same-after-success (cordis:apply-config (list (list :id "svc" :component candidate :config :new))))
+           (rebuilt (cordis:apply-config (list (list :id "svc" :component old :config :old))))
+           (svc2 (cordis:find-fiber "svc")) (rebuild-value (cordis:value :k))
+           (replaced-keep (cordis:replace-component svc2 candidate))
+           (keep-value (cordis:value :k))
+           (same-keep (cordis:apply-config (list (list :id "svc" :component candidate :config :old))))
+           (disabled (cordis:apply-config (list (list :id "svc" :component candidate :config :old :disabled t))))
+           (gone (cordis:find-fiber "svc")) (entries-after (cordis:entries))
+           (refused (handler-case (progn (cordis:replace-component svc2 candidate) nil)
+                      (cordis:cordis-error (e) (princ-to-string e)))))
+      (ok "S7A-4.3-replace-entry a failing candidate on an apply-config entry restores the old component and leaves the entry saying the old spec"
+          (and (equal loaded '(("svc" :loaded)))
+               (stringp failure) (search "candidate failed" failure)
+               (eq failed-same-fiber svc) (eq failed-state :active)
+               (eq failed-value :old) (null failed-parked) (null same-after-failure))
+          (format nil "failure ~s; value ~s; same ~s" failure failed-value same-after-failure))
+      (ok "S7A-4.3-replace-entry success on an entry keeps the fiber and records the new component and config, so the new spec changes nothing"
+          (and (eq replaced svc) (eq success-same-fiber svc)
+               (eq success-state :active) (eq success-value :new)
+               (null same-after-success))
+          (format nil "value ~s; same ~s" success-value same-after-success))
+      (ok "S7A-4.3-replace-entry the old spec still rebuilds the entry to the old component on a new fiber"
+          (and (equal rebuilt '(("svc" :rebuilt))) (not (eq svc2 svc)) (eq rebuild-value :old))
+          (format nil "rebuilt ~s; value ~s" rebuilt rebuild-value))
+      (ok "S7A-4.3-replace-entry a replacement without :config keeps the entry's config"
+          (and (eq replaced-keep svc2) (eq keep-value :old) (null same-keep))
+          (format nil "value ~s; same ~s" keep-value same-keep))
+      (ok "S7A-4.3-replace-entry a disabled entry has no fiber to replace"
+          (and (equal disabled '(("svc" :disabled))) (null gone)
+               (equal entries-after '("svc"))
+               (stringp refused) (search "not an installed component" refused))
+          (format nil "disabled ~s; refused ~s" disabled refused)))))
+
 ;;; ---- observing: bendcord's watch, changes, status, active, faults ----
 
 (deftest "O1"

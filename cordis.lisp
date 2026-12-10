@@ -980,13 +980,16 @@ signals COMPONENT-ABANDONED once the operation is done (OPERATE)."
          :message (format nil "~a replacement failed: ~a~@[; ~a~]" id (or cause "missing injected keys") rollback-reason)))
 
 (defun replace-component (fiber component &key (config nil config-p))
-  "Replace a USE's component, keeping FIBER, its parent and its id. By default keep its
+  "Replace FIBER's component, keeping FIBER, its parent and its id. By default keep its
 config. Shared hook wrappers keep their places, new ones append, and dropped
 ones leave. If the candidate's apply fails, undo it, restore the old component,
 config and wrapper positions, and signal COMPONENT-ABANDONED without parking.
 The candidate and any rollback settle dirty keys before reporting their outcome.
-The candidate must be able to activate in this operation. APPLY-CONFIG entries
-are excluded."
+The candidate must be able to activate in this operation. When an APPLY-CONFIG
+entry manages FIBER, a successful replacement also records the new component
+(and the new config, when given) in the entry, so APPLY-CONFIG with that spec
+leaves it alone and with the old spec rebuilds it; a failed replacement leaves
+the entry unchanged."
   (when *op* (fail 'cordis-error "replacement must be a separate operation"))
   (let ((rt (runtime)))
     (operate
@@ -994,14 +997,13 @@ are excluded."
      (lambda ()
        (let* ((old (fiber-component fiber)) (old-config (fiber-config fiber))
               (old-error (fiber-error fiber)) (was-active (fiber-active fiber)) (id (fiber-id fiber))
+              (entry (find fiber (runtime-entries rt) :key #'entry-fiber))
               (chains (runtime-chains rt)) (hooks (mapcar #'car (component-wrap component)))
               (old-hooks (mapcar #'car (component-wrap old)))
               (changed-hooks (set-exclusive-or old-hooks hooks :test #'equal)))
          (checked (rt)
            (unless (member fiber (runtime-loaded rt))
              (refuse 'cordis-error "~a is not an installed component" id))
-           (when (find fiber (runtime-entries rt) :key #'entry-fiber)
-             (refuse 'cordis-error "~a is managed by apply-config" id))
            (let ((err (core-check (runtime-root-keys rt)
                                   (loop for f in (runtime-loaded rt)
                                         collect (if (eq f fiber)
@@ -1032,7 +1034,13 @@ are excluded."
                  (replacement-failure id cause "the component left with its host during replacement")
                  (fail 'cordis-error "~a left with its host during replacement" id))))
          (if (fiber-active fiber)
-             (locked (rt) (when changed-hooks (chains-rejoin chains id hooks)))
+             (locked (rt)
+               (when changed-hooks (chains-rejoin chains id hooks))
+               (when (and entry (member entry (runtime-entries rt) :test #'eq)
+                          (eq (entry-fiber entry) fiber))
+                 (setf (first (entry-print entry))
+                       (or (component-fingerprint component) component))
+                 (when config-p (setf (second (entry-print entry)) config))))
              (let ((failed (fiber-error fiber)))
              ;; ACTIVATE has already undone a failed candidate's effects and saved its condition.
              (locked (rt)
